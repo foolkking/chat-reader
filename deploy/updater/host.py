@@ -1340,8 +1340,9 @@ class Host:
                     self.program_ready(self.old, roles)
                     return
             else:
-                # Recheck the same-schema, same-storage signed application pair
-                # immediately before cutover; rollback never restores data.
+                # Free space can change during preflight probes. Recheck before
+                # the first mutation, never while recovering a stopped role.
+                self.program_budget()
                 durable(self.dir / "program-mutating", "1")
             # Do not let Compose's default timeout SIGKILL a live upload or transaction.
             # No timeout on the Docker daemon's stop operation; no worker drain/fence.

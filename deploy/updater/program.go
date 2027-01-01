@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -73,8 +74,11 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 		e.phase("refused", "job_storage")
 		return
 	}
-	call := func(op string) bool { _, err := e.h.perform(op, old, next, fp, dir); return err == nil }
-	if _, err := e.h.perform("program-preflight", old, next, fp, dir); err != nil {
+	call := func(op string) error {
+		_, err := e.h.perform(op, old, next, fp, dir)
+		return err
+	}
+	if err := call("program-preflight"); err != nil {
 		e.endProgram("refused", refusalReason(err, "recovery_or_profile"))
 		return
 	}
@@ -83,18 +87,30 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 	}
 	for _, phase := range []string{"program-switch", "program-health", "program-commit"} {
 		recorded := phase == "program-switch" || e.phase(phase, "") == nil
-		if recorded && call(phase) {
-			continue
+		if recorded {
+			err := call(phase)
+			if err == nil {
+				continue
+			}
+			// Only a capacity refusal before the host's first mutation can
+			// bypass recovery. An ambiguous marker still requires verification.
+			if phase == "program-switch" && errors.Is(err, errSpace) {
+				_, markerErr := os.Lstat(filepath.Join(dir, "program-mutating"))
+				if info, dirErr := os.Lstat(dir); dirErr == nil && info.IsDir() && os.IsNotExist(markerErr) {
+					e.endProgram("refused", "insufficient_space")
+					return
+				}
+			}
 		}
 		if recorded && phase == "program-commit" {
 			// A lost reply is not permission to switch or commit again.
 			// Only the host can confirm live roles, health and both pointers.
 			info, err := os.Lstat(filepath.Join(dir, "program-pointers"))
-			if err == nil && info.Mode().IsRegular() && call("program-committed") {
+			if err == nil && info.Mode().IsRegular() && call("program-committed") == nil {
 				e.finishProgram(j)
 				return
 			}
-		} else if call("program-restore") {
+		} else if call("program-restore") == nil {
 			// Commit was never sent. The host verifies the old pointer, role
 			// identities and mounts before restoring even a partial switch.
 			e.endProgram("restored", "old_version_verified")

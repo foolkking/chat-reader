@@ -401,6 +401,61 @@ func TestProgramPreflightPropagatesOnlyConfirmedRefusalReasons(t *testing.T) {
 	}
 }
 
+func TestProgramSwitchSpaceRefusalRequiresAnUnstartedSwitch(t *testing.T) {
+	for _, action := range []string{"apply", "rollback"} {
+		for _, tc := range []struct {
+			stage, marker, phase, reason string
+		}{
+			{"program-switch", "absent", "refused", "insufficient_space"},
+			{"program-switch", "started", "restored", "old_version_verified"},
+			{"program-switch", "uncertain", "recovery_required", "preserve_and_recover"},
+			{"program-health", "absent", "restored", "old_version_verified"},
+		} {
+			t.Run(action+"/"+tc.stage+"/"+tc.marker, func(t *testing.T) {
+				e, h, run := receiptFixture(t)
+				old := e.st.Current
+				i := accepted(t, e, "prepare", e.st.Candidate.Release, "a")
+				run()
+				i.ID, i.Preparation = strings.Repeat("b", 32), e.view().Preparation
+				if _, err := e.ticket(i.ID); err != nil || e.start("apply", i) != nil {
+					t.Fatal("apply")
+				}
+				if action == "rollback" {
+					run()
+					i = accepted(t, e, "rollback", old, "c")
+				}
+				h.calls = nil
+				e.h = preflightFailure{h, tc.stage, errSpace}
+				marker := filepath.Join(e.root, "jobs", i.ID, "program-mutating")
+				if tc.marker == "started" {
+					if err := os.WriteFile(marker, []byte("1"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				} else if tc.marker == "uncertain" {
+					if err := os.Mkdir(marker, 0700); err != nil {
+						t.Fatal(err)
+					}
+					h.fail = "program-restore"
+				}
+				run()
+				// preflightFailure intercepts the failing call before it reaches h.
+				want := []string{"program-preflight"}
+				if tc.stage == "program-health" {
+					want = append(want, "program-switch")
+				}
+				if tc.phase != "refused" {
+					want = append(want, "program-restore")
+				}
+				if j := e.view().Job; j.Phase != tc.phase || j.Reason != tc.reason || identity(e.st.Current) != i.Expected ||
+					!reflect.DeepEqual(h.calls, want) || e.view().Prepared {
+					t.Fatal("incorrect cutover outcome", j.Phase, j.Reason, h.calls)
+				}
+				restartAndVerifyReceipt(t, e, h, i.ID, tc.phase)
+			})
+		}
+	}
+}
+
 func TestProgramCommitReplyLossChecksTheRecordedOperationOnly(t *testing.T) {
 	for _, action := range []string{"apply", "rollback"} {
 		for _, outcome := range []string{"verified", "unknown", "missing", "directory"} {

@@ -647,6 +647,38 @@ class InterruptedProgramRestore(unittest.TestCase):
         a.dc = lambda *args, **kwargs: self.calls.append(("up", list(args[6:])))
         a.program_ready = lambda target, roles: self.calls.append(("verify", list(roles)))
 
+    def test_space_lost_during_preflight_refuses_before_the_first_stop(self):
+        a = self.adapter
+        self.marker.unlink()
+        self.receipt.unlink()
+        a.new["installed_roles"] = {"import-worker": {"revision": a.old["revision"], "image": a.old["images"]["api"]}}
+        a.exclusive = lambda: None
+        a.running_receipt = lambda target, roles: self.baseline["live"]
+        disk = SimpleNamespace(free=640 << 20)
+
+        def ready(target, roles):
+            disk.free -= 1
+            return self.baseline["live"]
+
+        a.program_ready = ready
+        with patch.object(host, "docker_read", return_value={"DockerRootDir": str(a.dir.parent)}), \
+                patch.object(host.shutil, "disk_usage", return_value=disk), \
+                patch.object(host, "durable", side_effect=lambda path, data: path.write_bytes(data.encode())) as write:
+            a.do("program-preflight")
+            write.reset_mock()
+            with self.assertRaises(host.InsufficientSpace):
+                a.do("program-switch")
+            write.assert_not_called()
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.calls)
+
+    def test_low_space_never_blocks_recovery_of_a_stopped_role(self):
+        self.nodes["web"]["State"]["Running"] = False
+        with patch.object(self.adapter, "program_budget", side_effect=host.InsufficientSpace) as budget:
+            self.adapter.do("program-restore")
+        budget.assert_not_called()
+        self.assertEqual(self.calls, [("stop", ["web"]), ("up", ["web"]), ("verify", self.roles)])
+
     def test_running_original_is_verified_without_another_outage(self):
         self.adapter.program_op("program-restore")
         self.assertEqual(self.checked, self.roles)
