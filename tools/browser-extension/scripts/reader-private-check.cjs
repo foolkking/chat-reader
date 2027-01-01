@@ -150,19 +150,24 @@ async function stage(page, blocks) {
   report.checks.push("opted-in-via-Chrome");
   async function open(label) {
     const url = `${origin}/probe.html?${label}`;
-    const win = await normal.evaluate(async url => (await chrome.windows.create({incognito: true, url})).id, url);
+    // In split mode a regular page cannot inspect an incognito window,
+    // even when it created it. Check the new window from inside that context.
+    await normal.evaluate(async url => { await chrome.windows.create({incognito: true, url}); }, url);
     const target = await browser.waitForTarget(t => t.url() === url, {timeout: 10000});
     const page = await target.page();
-    return {page, async close() {
-      const closed = new Promise(resolve => page.once("close", resolve));
-      await normal.evaluate(id => chrome.windows.remove(id), win);
-      await closed;
-    }};
+    const info = await page.evaluate(async () => {
+      const win = await chrome.windows.getCurrent({populate: true});
+      return {id: win.id, incognito: win.incognito, count: win.tabs.length};
+    });
+    assert.equal(info.incognito, true);
+    assert.equal(info.count, 1);
+    return {page, id: info.id, close: () => page.close()};
   }
   const first = await open("first");
   report.privateQuota = await inspect(first.page, true, null);
   await mark(first.page, "private");
   const second = await open("second");
+  assert.notEqual(first.id, second.id);
   await inspect(second.page, true, "private");
   await first.close();
   await inspect(second.page, true, "private");
@@ -185,7 +190,6 @@ async function stage(page, blocks) {
   assert.deepEqual(report.recovered, report.package);
   report.checks.push("quota-error-cleanup-and-retry");
   await second.close();
-  await normal.waitForFunction(async () => !(await chrome.windows.getAll()).some(win => win.incognito));
   const reopened = await open("reopened");
   await inspect(reopened.page, true, null);
   await inspect(normal, false, "normal");
