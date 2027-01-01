@@ -214,6 +214,7 @@ def bounded_analysis_admission_sync(
                 if serial_streaming:
                     available = available_memory_bytes(streaming=True)
                     if available is None or available < required_memory:
+                        logging.getLogger(__name__).warning("lab_pressure reject %d", available or 0)
                         raise _memory_pressure_error(unavailable=available is None or available <= 0)
                 elif not _memory_is_available(required_memory):
                     raise _memory_pressure_error()

@@ -418,6 +418,19 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, 
             raise uploads._memory_pressure_error(unavailable=True)
         if available < reserve + 8 * MIB:
             _release_idle_heap()
+            if not preview and 0 < available < reserve:
+                from app.services.execution_control import execution_checkpoint
+                logging.getLogger(__name__).warning("lab_pressure start %d", available)
+                for delay in (0, 0.05, 0.15, 0.35, 0.65):
+                    if delay:
+                        time.sleep(delay)
+                    execution_checkpoint()
+                    headroom = uploads.available_memory_bytes(streaming=True)
+                    logging.getLogger(__name__).warning("lab_pressure sample %d", headroom or 0)
+                    if headroom is None or headroom <= 0:
+                        raise uploads._memory_pressure_error(unavailable=True)
+                    if headroom >= reserve:
+                        break
         if preview:
             uploads.reserve_analysis_before_writes(db)
     elif preview and not legacy_workspace and stage == "analysis":

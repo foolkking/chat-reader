@@ -227,6 +227,7 @@ def _scan_log(stream):
     refusals = deque(maxlen=256)
     cycles = CycleMeasurements()
     template_events = Counter()
+    lab_probes = deque(maxlen=80)
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
     refused = 0
@@ -246,6 +247,8 @@ def _scan_log(stream):
         if text in ("worker_template_ready_timeout", "worker_template_retry_eligible",
                     "compact_template_unavailable", "offline_template_unavailable"):
             template_events[text] += 1
+        if re.fullmatch(r'lab_pressure (start|sample|reject) [0-9]{1,12}', text):
+            lab_probes.append(text.split()[1:])
         cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
@@ -257,6 +260,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if lab_probes:
+        result["lab_probes"] = list(lab_probes)
     if template_events:
         result["template_events"] = dict(template_events)
     if cycles.outcomes:
@@ -348,6 +353,13 @@ def build(source, work, out, variant, revision, expected, token, result):
     check_identity(variant, revision, digest, expected)
     for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf", "preload.py"):
         (stage / filename).write_bytes((HERE / filename).read_text(encoding="utf-8-sig").encode("utf-8"))
+    extra=stage/'backup';extra.mkdir()
+    src=source/'deploy'/'core_backup'
+    for file in ['__init__.py','__main__.py','capture.py','logical_replay.py','logical_replication.py','provision.py','restore.py','schedule.py','storage.py','requirements.lock']:
+        assert (src/file).is_file() and not (src/file).is_symlink()
+        shutil.copyfile(src/file,extra/file)
+    shutil.copyfile(HERE/'capture_window.py',stage/'capture_window.py')
+    result['backup_inputs']={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (*extra.iterdir(),stage/'capture_window.py')}
     actual_rev = revision if variant == "baseline" or revision not in (BASELINE, "workspace") else ""
     cmd = [
         "build",
@@ -533,7 +545,20 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         check(state["Running"], "container_start")
         run.attach(state["Pid"], owned.cid)
         client = Probe(run, pw)
+        def collect_backup(mode):
+            start=time.monotonic()
+            run.log('backup_started',mode=mode)
+            assert owned.cid and owned.inspect()[3]=='none'
+            out=subprocess.run(DOCKER+['exec','--user','chatreader','--env','PYTHONPATH=/app:/lab',owned.cid,'python','-B','/lab/capture_window.py',mode],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=40)
+            row=json.loads(out.stdout)
+            row['wall_s']=round(time.monotonic()-start,5)
+            run.log('backup_ended',mode=mode,**row)
+            result.setdefault('backups',[]).append(row)
+            check(out.returncode==0 and row['ok'] and row['generation']==len(result['backups']),'backup.capture')
+        run.collect_backup=collect_backup
         client.startup()
+        with run.stage('backup_baseline'):
+            run.collect_backup('initial')
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
@@ -577,6 +602,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             result["foreground_elapsed_s"] = round(time.monotonic() - run.start, 4)
             with run.stage("queue_drain"):
                 drain(run, result)
+            with run.stage('backup_after'):
+                run.collect_backup('after')
+                check(result['backups'][-1]['frames']>0 and result['backups'][-1]['objects']>0,'backup.delta')
             if compact:
                 verify_compact_web(run, result, client.sample_database(), "post_drain_web_return")
             else:
