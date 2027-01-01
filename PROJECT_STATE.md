@@ -1,5 +1,7 @@
 # Project State
 
+插件 0.3.31 已[通过专项 CI 并替换桌面文件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#folder-jan)。大对话可选择本机加密目录暂存，浏览器需重新加载后生效。未发布、未部署。
+
 开发版 `f7189663` 的[完整 CI](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) 19 项通过。[插件大包、续签和桌面替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan)已核对。[256 MiB 五人持续操作](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan)在轻量布局完成，[百人并发备份](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan)有成功和超时记录，[千人同步首查](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)仍待优化。未发布、未部署。
 
 开发版 `efcd83a5` 的[完整 CI 与插件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#ci-jan)、[接口与额度](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#data-jan)和[登录至离线再开](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan)已核验。[扩展大包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#scale-jan)与[千人轮换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#cohorts-jan)单列。千人同步混合写入、生产切换仍待验，未发布。

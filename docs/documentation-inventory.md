@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 更新[插件暂存、失败恢复及桌面验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#folder-jan)，同步 `system/BROWSER_EXTENSION.md` 和 `system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md` 的暂存合同。
+
 2027-01-01 更新[浏览器插件说明](../tools/browser-extension/reader/README.md)，记录 0.3.31 默认暂存与可选加密目录的授权、清理、无痕及续传边界。
 
 2027-01-01 更新 `f7189663` [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan)、[插件暂存和上传](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan)、[任务公平性](execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan)、[并发备份](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan)和[进度查询](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)。浏览器上传续签及队列规则见 `system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`，离线读取和选段复制见 `system/FRONTEND_ARCHITECTURE.md`。
