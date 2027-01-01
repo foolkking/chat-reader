@@ -32,7 +32,7 @@ function locks(){
   }};
 }
 async function capture({image=true,text="",nodeIDs=false,excerptCount=0,hostExtended=false,packageDir=null,card=null,renderStatic,textOnly=false,cancelDuringStatic=false,
-  nativeRefs=[],nativeCapture,answerText,batch=false,media,deviceMemory}={}){
+  nativeRefs=[],nativeCapture,answerText,batch=false,media,deviceMemory,excerptIndexes=null}={}){
   // Only execute reviewed, locally built packages. The caller pins the complete ZIP first.
   const modules={};
   const resolveProduct=file=>packageDir?path.join(packageDir,file.replace(/^(?:reader|extension)\//,"")):path.join(root,file);
@@ -150,7 +150,8 @@ async function capture({image=true,text="",nodeIDs=false,excerptCount=0,hostExte
       "reader/source-file.js","reader/visible.js","reader/page-index.js","reader/append-picker.js","reader/capture.js"])
       w.eval(product(file).toString("utf8"));
     const expectedFallback="> "+w.ChatExportI18n.t("md.needsImages");
-    if(excerptCount)w.ReaderExcerpt.choose=async messages=>w.ReaderExcerpt.model(messages).picks;
+    if(excerptCount)w.ReaderExcerpt.choose=async messages=>
+      excerptIndexes===null?w.ReaderExcerpt.model(messages).picks:new Set(excerptIndexes);
     await control.capture(()=>{},excerptCount>0,batch?{id:sourceId,ticket,attempt:key,textOnly,assert:async()=>{},check(){},validate:async()=>{}}:null,p=>steps.push(structuredClone(p)));
     await Promise.all([...pending]);
     return {modules,bytes:accepted,binding,jobs,finish,trace,steps,journals,requests,sourceRequests,opfs,expectedFallback};

@@ -107,6 +107,23 @@ test("Reader ZIP: every indexed message resolves, originals survive, gallery, CS
   assert.deepEqual(interpreter.map(r=>new URL(r.url).searchParams.get("sandbox_path")),
     ["/mnt/data/结果 #1 (2).csv","/mnt/data/%E7%BB%93%E6%9E%9C%20%231%20(2).csv"]);
 });
+test("Reader excerpt sends only the selected middle messages and their files for review",async()=>{
+  const {run,requests,payloads}=await archive({excerptCount:2,hostExtended:true,excerptIndexes:[1,2]});
+  const {files,md,rows,refs,paths}=await reader(run);
+  assert.deepEqual(rows.map(row=>row.id),["a","table"]);
+  assert.equal(refs.a.length,8);
+  assert.equal(refs.table.length,2);
+  assert.equal(files[refs.a[6]].toString(),payloads.generated);
+  assert.equal(files[refs.table[0]].toString(),payloads.dataframe);
+  assert.ok(md.includes(mermaid));
+  assert.match(md,/图 gone\] \[unavailable\]/);
+  assert.doesNotMatch(md,/普通文字|卡片文字|AppBlock|未渲染|新组件|PRIVATE_/);
+  assert.deepEqual(new Set(targets(md)),new Set(paths));
+  assert.ok(!requests.some(r=>/\/(?:picture|first|second|unicode|card)$/.test(r.url)));
+  assert.equal(run.binding.excerpt,true);
+  assert.equal(run.binding.sha256,sha(run.bytes).toString("hex"));
+  assert.deepEqual(run.jobs.map(j=>j.phase),["append-ready"]);
+});
 test("a batch recapture with a later same-name file preserves every prior Reader message and asset fingerprint",async()=>{
   const previous=await reader((await archive()).run);
   const next=await reader((await archive({continued:true,batch:true})).run);
