@@ -40,11 +40,14 @@ new Function("require", "module", "exports", compile(readFileSync(new URL("../..
   appRequire, windowModule, windowModule.exports,
 );
 const { loadCompleteTurnWindow: loadTurnNeighborhood, emptyLoadedWindow, replaceLoadedWindow, INITIAL_WINDOW_TURNS } = windowModule.exports;
-const wrappers = ast.statements.filter(node => ts.isFunctionDeclaration(node)
+const helperAst = ts.createSourceFile("reader-navigation-state.ts", readFileSync(
+  new URL("../../apps/web/features/conversations/reader-navigation-state.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
+const wrappers = helperAst.statements.filter(node => ts.isFunctionDeclaration(node)
   && ["loadCompleteTurnWindow", "loadCompleteTurnWindowWithAnchorFallback", "isMissingReaderAnchorError"].includes(node.name?.text));
 const queryModule = { exports: {} };
 new Function("module", "loadTurnNeighborhood", "INITIAL_WINDOW_TURNS", compile(`
-${wrappers.map(node => node.getText(ast)).join("\n")}
+${wrappers.map(node => node.getText(helperAst)).join("\n")}
 module.exports = ({ dataSource, conversationId, initialAnchorMessageId, canLoadInitialWindow, conversationQuery }) => {
   const ${declarations.get("readerQueryNetworkMode").getText(ast)};
   return (${queryOptions});

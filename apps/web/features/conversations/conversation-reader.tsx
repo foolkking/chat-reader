@@ -34,6 +34,33 @@ import { readReaderBlockLayoutMetrics } from "./reader-block-layout";
 import { usePreferences, useTranslations } from "../../components/preferences-provider";
 import { MessageItem } from "./message-item";
 import { MessageInsertDialog } from "./message-insert-dialog";
+import {
+  loadCompleteTurnWindow,
+  loadCompleteTurnWindowWithAnchorFallback,
+  syncTurnAnchorRefs,
+  findBlockIndexById,
+  numberOrNull,
+  locallyResolvableMessage,
+  navigationTargetIdentity,
+  readerCacheIdentity,
+  setNavigationStage,
+  setReaderEdgeStage,
+  edgeCancellationReason,
+  buildReaderUrl,
+} from "./reader-navigation-state";
+import {
+  ACTIVE_READING_OFFSET,
+  waitForMountedMessage,
+  messageIdForScrollAnchor,
+  captureMutationScrollAnchor,
+  checkpointFitsWindow,
+  acquireScrollAnchorLease,
+  restoreFocusTransitionAnchor,
+  settlePreferenceLayoutAnchor,
+  parseBlockTargetId,
+  focusAnchorError,
+  compensateScrollAnchorFrame,
+} from "./reader-anchor-restoration";
 import { captureScrollAnchor, estimateCharacterOffsetAtReadingLine, navigateMountedTarget, restoreScrollAnchor, readerPositionBusy } from "./reader-navigation";
 import { firstVisibleRangeRect, resolveTextAnchorRange } from "./text-anchor";
 import { applySearchHighlight } from "./reader-search-highlight";
@@ -43,7 +70,6 @@ import {
   INITIAL_WINDOW_TURNS,
   isUnchangedReaderPrefix,
   MAX_WINDOW_MESSAGES,
-  loadCompleteTurnWindow as loadTurnNeighborhood,
   mergeLoadedTurnWindow,
   replaceLoadedWindow,
   trimLoadedTurnWindowToProtectedMessages,
@@ -93,7 +119,6 @@ import { buildReaderTurnGroups } from "./reader-turn-folding";
 import { useReturnReadingCue } from "./use-return-reading-cue";
 import { MARKDOWN_FRAGMENT_NAVIGATION_EVENT, type MarkdownFragmentNavigationDetail } from "./markdown-fragment";
 
-const ACTIVE_READING_OFFSET = 120;
 const APP_TITLE = "chat-reader";
 const AppendImportDialog=dynamic(()=>import("../import/append-import-dialog").then(m=>m.AppendImportDialog));
 
@@ -1219,7 +1244,7 @@ export function ConversationReader({
       // pixel position through that wait (a passive event may arrive late).
       const first = captureScrollAnchor(root, ACTIVE_READING_OFFSET);
       if (!first) return false;
-      const lease = await acquireScrollAnchorLease(first, currentEdge);
+      const lease = await acquireScrollAnchorLease(root, first, currentEdge);
       if (!lease) return false;
       try {
         if (!currentEdge() || loadedWindowRef.current !== current || readerPositionBusy(root)) return false;
@@ -1280,7 +1305,7 @@ export function ConversationReader({
         const rect = measurements.get(article) ?? article.getBoundingClientRect();
         if (rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom) protectedIds.add(article.dataset.messageId!);
       }
-      const anchorMessage = messageIdForScrollAnchor(anchor);
+      const anchorMessage = messageIdForScrollAnchor(root, anchor);
       if (anchorMessage) protectedIds.add(anchorMessage);
       const focused = document.activeElement?.closest<HTMLElement>("article[data-message-id]");
       if (focused && root.contains(focused)) protectedIds.add(focused.dataset.messageId!);
@@ -1292,7 +1317,7 @@ export function ConversationReader({
       running = true;
       let lease: ReaderBlockLease | null = null;
       try {
-        lease = await acquireScrollAnchorLease(anchor, currentRequest);
+        lease = await acquireScrollAnchorLease(root, anchor, currentRequest);
         if (!lease || !currentRequest() || root.scrollTop !== scrollOffsetAtAnchor) return;
         await restoreScrollAnchor({
           root, anchor, scrollOffsetAtCapture: scrollOffsetAtAnchor, allowWindowTrimClamp: true, minimumMs: 0, settleMs: 0,
@@ -2800,7 +2825,7 @@ export function ConversationReader({
       unstableIds,
       preferredAnchorMessageId,
     );
-    const initialAnchorMessageId = initialAnchor ? messageIdForScrollAnchor(initialAnchor) : null;
+    const initialAnchorMessageId = initialAnchor ? messageIdForScrollAnchor(root, initialAnchor) : null;
     const requestAnchorMessageId = initialAnchorMessageId
       ?? preferredAnchorMessageId
       ?? current.items.find((message) => !removedIds.has(message.id))?.id;
@@ -2821,18 +2846,18 @@ export function ConversationReader({
       unstableIds,
       preferredAnchorMessageId,
     );
-    const latestAnchorMessageId = latestAnchor ? messageIdForScrollAnchor(latestAnchor) : null;
+    const latestAnchorMessageId = latestAnchor ? messageIdForScrollAnchor(root, latestAnchor) : null;
     const pageIds = new Set(page.items.map((message) => message.id));
     const anchor = latestAnchorMessageId && pageIds.has(latestAnchorMessageId)
       ? latestAnchor
       : initialAnchorMessageId && pageIds.has(initialAnchorMessageId)
         ? initialAnchor
         : null;
-    const anchorMessageId = anchor ? messageIdForScrollAnchor(anchor) : null;
+    const anchorMessageId = anchor ? messageIdForScrollAnchor(root, anchor) : null;
     const generation = windowGenerationRef.current + 1;
     windowGenerationRef.current = generation;
     const transitionIsCurrent = () => loadedWindowRef.current.generation === generation;
-    const anchorLease = anchor ? await acquireScrollAnchorLease(anchor, () => true) : null;
+    const anchorLease = anchor ? await acquireScrollAnchorLease(root, anchor, () => true) : null;
 
     if (nextConversation) {
       queryClient.setQueryData<ConversationDetail>(
@@ -2843,7 +2868,7 @@ export function ConversationReader({
     const nextWindow = replaceLoadedWindow(page, generation);
     syncTurnAnchorRefs(nextWindow, previousTurnAnchorRef, nextTurnAnchorRef);
     applyLoadedWindow(nextWindow);
-    if (anchorMessageId) await waitForMountedMessage(anchorMessageId, transitionIsCurrent);
+    if (anchorMessageId) await waitForMountedMessage(root, anchorMessageId, transitionIsCurrent);
     notifyReaderWindowLayoutChanged();
     if (root && anchor) {
       await restoreScrollAnchor({
@@ -4156,349 +4181,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && Boolean(target.closest("[data-source-editor-shell='true'], [role='dialog'], input, textarea, select, button, [contenteditable='true'], [role='textbox']"));
 }
 
-async function waitForMountedMessage(
-  messageId: string,
-  tokenIsCurrent: () => boolean,
-  timeoutMs = 2000,
-): Promise<boolean> {
-  const targetId = `message-${messageId}`;
-  const startedAt = window.performance.now();
-  while (window.performance.now() - startedAt < timeoutMs) {
-    if (!tokenIsCurrent()) return false;
-    const target = document.getElementById(targetId);
-    if (target?.isConnected) {
-      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-      return tokenIsCurrent() && target.isConnected;
-    }
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-  }
-  return false;
-}
-
-async function loadCompleteTurnWindow(
-  dataSource: ReaderDataSource,
-  conversationId: string,
-  anchorMessageId?: string,
-  targetTurnCount?: number,
-  initialTurn?: Awaited<ReturnType<ReaderDataSource["getReaderTurn"]>>,
-): Promise<CompleteTurnWindow> {
-  return loadTurnNeighborhood(
-    (anchor) => dataSource.getReaderTurn(conversationId, anchor),
-    anchorMessageId,
-    targetTurnCount,
-    initialTurn,
-  );
-}
-
-async function loadCompleteTurnWindowWithAnchorFallback(
-  dataSource: ReaderDataSource,
-  conversationId: string,
-  anchorMessageId?: string,
-  targetTurnCount?: number,
-): Promise<CompleteTurnWindow> {
-  try {
-    return await loadCompleteTurnWindow(dataSource, conversationId, anchorMessageId, targetTurnCount);
-  } catch (error) {
-    // A delete/merge can legitimately invalidate the remembered message id.
-    // The first turn is the safe compatibility fallback: it renders a usable
-    // reader and lets the next user scroll persist a fresh anchor.
-    if (!anchorMessageId || !isMissingReaderAnchorError(error)) throw error;
-    return loadCompleteTurnWindow(dataSource, conversationId, undefined, targetTurnCount);
-  }
-}
-
-function isMissingReaderAnchorError(error: unknown): boolean {
-  return error instanceof Error && /anchor message not found|message not found/i.test(error.message);
-}
-
-function syncTurnAnchorRefs(
-  window: LoadedMessageWindow,
-  previousRef: { current: string | null },
-  nextRef: { current: string | null },
-): void {
-  previousRef.current = window.turns[0]?.previous_anchor_message_id ?? null;
-  nextRef.current = window.turns.at(-1)?.next_anchor_message_id ?? null;
-}
-
-function messageIdForScrollAnchor(anchor: ScrollAnchorSnapshot): string | null {
-  return document.getElementById(anchor.targetId)
-    ?.closest<HTMLElement>("article[data-message-id]")
-    ?.dataset.messageId ?? null;
-}
-
-function captureMutationScrollAnchor(
-  root: HTMLElement | null,
-  current: LoadedMessageWindow,
-  removedMessageIds: Set<string>,
-  unstableMessageIds: Set<string>,
-  preferredAnchorMessageId?: string,
-): ScrollAnchorSnapshot | null {
-  if (!root) return null;
-  const readingAnchor = captureScrollAnchor(root, ACTIVE_READING_OFFSET);
-  const readingMessageId = readingAnchor ? messageIdForScrollAnchor(readingAnchor) : null;
-  if (readingAnchor && readingMessageId && !unstableMessageIds.has(readingMessageId)) {
-    return readingAnchor;
-  }
-
-  const readingIndex = readingMessageId
-    ? current.items.findIndex((message) => message.id === readingMessageId)
-    : -1;
-  const candidates = readingIndex >= 0
-    ? [
-        ...current.items.slice(readingIndex + 1),
-        ...current.items.slice(0, readingIndex).reverse(),
-      ]
-    : current.items;
-  const fallbackMessageId = candidates.find((message) => (
-    !removedMessageIds.has(message.id) && !unstableMessageIds.has(message.id)
-  ))?.id
-    ?? (preferredAnchorMessageId && !removedMessageIds.has(preferredAnchorMessageId)
-      ? preferredAnchorMessageId
-      : current.items.find((message) => !removedMessageIds.has(message.id))?.id);
-  if (!fallbackMessageId) return null;
-  const target = document.getElementById(`message-${fallbackMessageId}`);
-  if (!target || !root.contains(target)) return null;
-  return {
-    targetId: target.id,
-    offset: target.getBoundingClientRect().top - root.getBoundingClientRect().top,
-  };
-}
-
-function checkpointFitsWindow(root: HTMLElement | null, anchor: ScrollAnchorSnapshot): boolean {
-  const target = document.getElementById(anchor.targetId);
-  if (!root || !target || !root.contains(target)) return false;
-  const needed = root.scrollTop + target.getBoundingClientRect().top - root.getBoundingClientRect().top - anchor.offset;
-  return needed >= -1 && needed <= root.scrollHeight - root.clientHeight + 1;
-}
-
-async function acquireScrollAnchorLease(
-  anchor: ScrollAnchorSnapshot,
-  tokenIsCurrent: () => boolean,
-): Promise<ReaderBlockLease | null> {
-  const target = document.getElementById(anchor.targetId);
-  const article = target?.closest<HTMLElement>("article[data-message-id]");
-  const block = target?.closest<HTMLElement>("[data-block-index]");
-  const messageId = article?.dataset.messageId;
-  const blockIndex = block?.dataset.blockIndex === undefined
-    ? Number.NaN
-    : Number.parseInt(block.dataset.blockIndex, 10);
-  if (!messageId || !Number.isFinite(blockIndex)) {
-    return target && tokenIsCurrent()
-      ? { targetId: anchor.targetId, release: () => undefined }
-      : null;
-  }
-  return acquireReaderBlockLease(messageId, blockIndex, tokenIsCurrent);
-}
-
-
-function findBlockIndexById(message: MessageListItem | undefined, blockId: string | null): number | null {
-  if (!message || !blockId) return null;
-  const blocks = message.render_blocks ?? message.current_version?.blocks ?? [];
-  return blocks.find((block) => block.id === blockId)?.block_index ?? null;
-}
-
-async function restoreFocusTransitionAnchor({
-  root,
-  anchor,
-  tokenIsCurrent,
-}: {
-  root: HTMLElement | null;
-  anchor: ScrollAnchorSnapshot;
-  tokenIsCurrent: () => boolean;
-}): Promise<boolean> {
-  if (!root) return false;
-  const blockTarget = parseBlockTargetId(anchor.targetId);
-  const deadline = window.performance.now() + 3600;
-  let alignedPasses = 0;
-  let blockLease: ReaderBlockLease | null = null;
-
-  try {
-    if (blockTarget) {
-      blockLease = await acquireReaderBlockLease(
-        blockTarget.messageId,
-        blockTarget.blockIndex,
-        tokenIsCurrent,
-        Math.min(1600, Math.max(100, deadline - window.performance.now())),
-      );
-      if (!blockLease) return false;
-    }
-    while (tokenIsCurrent() && window.performance.now() < deadline) {
-      await restoreScrollAnchor({
-        root,
-        anchor,
-        tokenIsCurrent,
-        minimumMs: 320,
-        settleMs: 160,
-        timeoutMs: 900,
-      });
-      if (!tokenIsCurrent()) return false;
-
-      const aligned = await focusAnchorAlignedAcrossFrames(root, anchor, tokenIsCurrent);
-      alignedPasses = aligned ? alignedPasses + 1 : 0;
-      // Two independently measured restore passes prevent the first width-change
-      // frame from ending the transition before virtual row sizes settle.
-      if (alignedPasses >= 2) return true;
-      await focusTransitionDelay(120);
-    }
-    return tokenIsCurrent() && focusAnchorError(root, anchor) <= 24;
-  } finally {
-    blockLease?.release();
-  }
-}
-
-async function settlePreferenceLayoutAnchor({
-  root,
-  anchor,
-  tokenIsCurrent,
-}: {
-  root: HTMLElement | null;
-  anchor: ScrollAnchorSnapshot;
-  tokenIsCurrent: () => boolean;
-}): Promise<boolean> {
-  if (!root) return false;
-  const startedAt = window.performance.now();
-  const deadline = startedAt + 2400;
-  let stableFrames = 0;
-  while (tokenIsCurrent() && window.performance.now() < deadline) {
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    if (!tokenIsCurrent()) return false;
-    // The transition's single RAF writer owns correction. This waiter only
-    // observes it; an older suspended waiter must never write after takeover.
-    stableFrames = focusAnchorError(root, anchor) <= 1 ? stableFrames + 1 : 0;
-    // Width/font changes update the estimator first and commit TanStack's
-    // rebuilt measurement cache on the following layout pass. Keep the
-    // anchor lease through that second phase instead of declaring success on
-    // the first three visually stable frames.
-    if (window.performance.now() - startedAt >= 1000 && stableFrames >= 8) return true;
-  }
-  return tokenIsCurrent() && focusAnchorError(root, anchor) <= 24;
-}
-
-function parseBlockTargetId(targetId: string): { messageId: string; blockIndex: number } | null {
-  const match = /^block-(.+)-(\d+)$/.exec(targetId);
-  if (!match) return null;
-  const blockIndex = Number(match[2]);
-  return Number.isSafeInteger(blockIndex) ? { messageId: match[1], blockIndex } : null;
-}
-
-async function focusAnchorAlignedAcrossFrames(
-  root: HTMLElement,
-  anchor: ScrollAnchorSnapshot,
-  tokenIsCurrent: () => boolean,
-): Promise<boolean> {
-  for (let frame = 0; frame < 3; frame += 1) {
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    if (!tokenIsCurrent() || focusAnchorError(root, anchor) > 24) return false;
-  }
-  return true;
-}
-
-function focusAnchorError(root: HTMLElement, anchor: ScrollAnchorSnapshot): number {
-  const target = document.getElementById(anchor.targetId);
-  if (!target?.isConnected) return Number.POSITIVE_INFINITY;
-  const expectedTop = root.getBoundingClientRect().top + anchor.offset;
-  return Math.abs(target.getBoundingClientRect().top - expectedTop);
-}
-
-function compensateScrollAnchorFrame(root: HTMLElement | null, anchor: ScrollAnchorSnapshot): void {
-  if (!root) return;
-  const target = document.getElementById(anchor.targetId);
-  if (!target?.isConnected) return;
-  const expectedTop = root.getBoundingClientRect().top + anchor.offset;
-  const delta = target.getBoundingClientRect().top - expectedTop;
-  if (Math.abs(delta) > 0.5) {
-    root.dataset.readerLastScrollWriter = "layout";
-    root.scrollTop += delta;
-  }
-}
-
-function focusTransitionDelay(timeoutMs: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, timeoutMs));
-}
-
-function numberOrNull(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value !== "string" || value.trim() === "") {
-    return null;
-  }
-  const number = Number.parseInt(value, 10);
-  return Number.isFinite(number) ? number : null;
-}
-
-function locallyResolvableMessage(items: MessageListItem[], target: NavigateTarget): MessageListItem | undefined {
-  const message = items.find((item) => item.id === target.messageId);
-  if (!message) return undefined;
-  const currentVersionId = message.current_version?.id;
-  if (!target.messageVersionId || target.messageVersionId !== currentVersionId) return undefined;
-  const blocks = message.render_blocks ?? [];
-  if (target.renderBlockId && !blocks.some((block) => block.id === target.renderBlockId)) return undefined;
-  if (target.blockIndex !== undefined && !blocks.some((block) => block.block_index === target.blockIndex)) return undefined;
-  // A stable block identity or index is required. Quote-only anchors still
-  // need server remapping so duplicate text never picks an arbitrary match.
-  if (target.renderBlockId || target.blockIndex !== undefined) return message;
-  return undefined;
-}
-
-function navigationTargetIdentity(target: NavigateTarget): string {
-  return JSON.stringify([
-    target.source,
-    target.annotationId,
-    target.messageId,
-    target.messageVersionId,
-    target.renderBlockId,
-    target.blockIndex,
-    target.characterOffset,
-    target.endCharacterOffset,
-    target.quote,
-    target.prefix,
-    target.suffix,
-  ]);
-}
-
 function formatConversationTitle(conversation: Pick<ConversationDetail, "title" | "display_title" | "project_name">): string {
   const title = (conversation.display_title || conversation.title || APP_TITLE).trim() || APP_TITLE;
   const project = conversation.project_name?.trim();
   return project ? `${project} / ${title}` : title;
 }
-
-function readerCacheIdentity(dataSource: ReaderDataSource, conversation?: Pick<ConversationDetail, "offline_revision" | "render_version">): string {
-  return `${dataSource.mode}:${conversation?.offline_revision ?? "unknown"}:${conversation?.render_version ?? "unknown"}`;
-}
-
-function setNavigationStage(root: HTMLElement | null, stage: string): void {
-  if (root) root.dataset.navigationStage = stage;
-}
-
-function setReaderEdgeStage(root: HTMLElement | null, stage: string): void {
-  if (root) root.dataset.readerEdgeStage = stage;
-}
-
-function edgeCancellationReason(
-  current: LoadedMessageWindow,
-  generation: number,
-  owner: "previous" | "next" | null,
-  direction: ScrollDirection,
-  expectedOwner: "previous" | "next",
-): string {
-  if (current.generation !== generation) return "generation";
-  if (owner !== expectedOwner) return "ownership";
-  if (expectedOwner === "previous" && direction === "down") return "direction";
-  if (expectedOwner === "next" && direction === "up") return "direction";
-  return "timeout";
-}
-
-function buildReaderUrl(basePath: string, location: { conversationId: string; messageId?: string; blockIndex?: number; characterOffset?: number }): string {
-  const params = new URLSearchParams();
-  if (basePath === "/library") params.set("conversationId", location.conversationId);
-  if (location.messageId) params.set("messageId", location.messageId);
-  if (location.blockIndex !== undefined) params.set("blockIndex", String(location.blockIndex));
-  if (location.characterOffset !== undefined) params.set("characterOffset", String(location.characterOffset));
-  const query = params.toString();
-  return query ? `${basePath}?${query}` : basePath;
-}
-
 
 function navigationFailureCopy(
   reason: NavigationResult["reason"] | null,

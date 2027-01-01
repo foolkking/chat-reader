@@ -11,12 +11,15 @@ const reader = ast.statements.find(node => ts.isFunctionDeclaration(node) && nod
 const effects = reader.body.statements.filter(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
   && node.expression.expression.getText(ast) === "useEffect" && node.getText(ast).includes("const capturePreferenceAnchor ="));
 assert.equal(effects.length, 1);
-const helpers = ast.statements.filter(node => ts.isFunctionDeclaration(node) && [
+const helperAst = ts.createSourceFile("reader-anchor-restoration.ts", readFileSync(
+  new URL("../../apps/web/features/conversations/reader-anchor-restoration.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
+const helpers = helperAst.statements.filter(node => ts.isFunctionDeclaration(node) && [
   "parseBlockTargetId", "settlePreferenceLayoutAnchor", "compensateScrollAnchorFrame", "focusAnchorError",
 ].includes(node.name?.text));
 assert.equal(helpers.length, 4);
 const compiled = ts.transpileModule(`
-${helpers.map(node => node.getText(ast)).join("\n")}
+${helpers.map(node => node.getText(helperAst)).join("\n")}
 return (${effects[0].expression.arguments[0].getText(ast)})();`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -70,6 +73,21 @@ function fixture({ mounted = true } = {}) {
     advance: async (count = 80) => { for (let i = 0; i < count; i++) await tick(); },
   };
 }
+
+test("a connected anchor moved outside the reader cannot scroll the old pane", async () => {
+  const f = fixture();
+  try {
+    f.event("will", "departed");
+    await f.tick();
+    f.root.contains = () => false;
+    f.shift(96);
+    f.event("did", "departed");
+    await f.advance(160);
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.root.dataset.readerLayoutCompensating, undefined);
+    assert.equal(f.releases.length, 1);
+  } finally { f.cleanup(); }
+});
 
 test("a layout event before canonical content mounts cannot strand the progress/geometry lock", async () => {
   const f = fixture({ mounted: false });

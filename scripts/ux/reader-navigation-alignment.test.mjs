@@ -27,6 +27,7 @@ function fixture({ height = 500, extent = 2000, contentTop = 600, targetHeight =
   const rect = (top, size) => ({ top, bottom: top + size, height: size, left: 0, right: 300, width: 300 });
   const root = {
     clientHeight: height, clientTop: 0, scrollHeight: extent,
+    contains: node => node === target && target.isConnected,
     get scrollTop() { return position; },
     set scrollTop(value) {
       writes.push(value);
@@ -136,6 +137,29 @@ function fixture({ height = 500, extent = 2000, contentTop = 600, targetHeight =
     },
   };
 }
+
+test("navigation ignores a matching ID owned by another pane", async () => {
+  const f = fixture();
+  f.root.contains = () => false;
+  const result = await f.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "target-not-mounted");
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.busy(), false);
+});
+
+test("moving a connected target to another pane cancels an in-flight restoration", async () => {
+  const f = fixture();
+  const result = await f.restore({}, frame => {
+    if (frame === 1) {
+      f.root.contains = () => false;
+      f.moveContent(96);
+    }
+  });
+  assert.equal(result, false);
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.busy(), false);
+});
 
 test("an interior target still reaches the reading line, not a merely visible position", async () => {
   const f = fixture();

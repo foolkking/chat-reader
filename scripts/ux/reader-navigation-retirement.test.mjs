@@ -16,7 +16,10 @@ const callbacks = reader.body.statements.filter(node => ts.isVariableStatement(n
 const guard = reader.body.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "ownsReaderReadRecovery");
 const reset = reader.body.statements.filter(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
   && node.expression.expression.getText(ast) === "useLayoutEffect" && node.getText(ast).includes("clearSearchNavigation();"));
-const helpers = ast.statements.filter(node => ts.isFunctionDeclaration(node)
+const helperAst = ts.createSourceFile("reader-navigation-state.ts", readFileSync(
+  new URL("../../apps/web/features/conversations/reader-navigation-state.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
+const helpers = helperAst.statements.filter(node => ts.isFunctionDeclaration(node)
   && ["locallyResolvableMessage", "navigationTargetIdentity", "readerCacheIdentity", "setNavigationStage"].includes(node.name?.text));
 assert.equal(callbacks.length, names.size);
 assert.equal(reset.length, 1);
@@ -41,7 +44,7 @@ const compiled = compile(`function renderNavigation(input) {
   return { navigate: navigateToTarget, panel: handleSearchNavigate, next: navigateSearchResult,
     publish: publishSearchNavigation, clear: clearSearchNavigation };
 }
-${helpers.map(node => node.getText(ast)).join("\n")}
+${helpers.map(node => node.getText(helperAst)).join("\n")}
 exports.renderNavigation = renderNavigation;`);
 const windowExports = {};
 new Function("exports", compile(read("features/conversations/reader-window.ts")))(windowExports);

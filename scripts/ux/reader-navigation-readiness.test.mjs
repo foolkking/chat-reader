@@ -27,7 +27,10 @@ assert.equal(selected.filter(node => node.getText(ast).includes("const restoreTo
 assert.equal(selected.length, 12, "four actual callbacks and eight effects, including the separate keyboard listener");
 const deriveNames = ["conversationReadUnavailable", "retainReaderOnReadError", "readerSurfaceAvailable"];
 const derived = deriveNames.filter(name => declarations.has(name)).map(name => "const " + declarations.get(name).getText(ast) + ";");
-const helpers = ast.statements.filter(node => ts.isFunctionDeclaration(node) && [
+const helperAst = ts.createSourceFile("reader-navigation-state.ts", readFileSync(
+  new URL("../../apps/web/features/conversations/reader-navigation-state.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
+const helpers = helperAst.statements.filter(node => ts.isFunctionDeclaration(node) && [
   "loadCompleteTurnWindow", "loadCompleteTurnWindowWithAnchorFallback", "isMissingReaderAnchorError", "captureReadingPosition",
   "findBlockIndexById", "numberOrNull", "locallyResolvableMessage", "navigationTargetIdentity", "readerCacheIdentity", "setNavigationStage",
 ].includes(node.name?.text));
@@ -85,7 +88,7 @@ const compiled = compile(`function InspectReadiness(input) {
   const ${declarations.get("loadingProgress").getText(ast)};
   return { navigateToTarget, markReaderScrollIntent, applyLoadedWindow, loadingProgress };
 }
-${helpers.map(node => node.getText(ast)).join("\n")}
+${helpers.map(node => node.getText(helperAst)).join("\n")}
 ${captureFunction.getText(captureAst).replace("export function", "function")}
 module.exports = InspectReadiness;`, true);
 const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));

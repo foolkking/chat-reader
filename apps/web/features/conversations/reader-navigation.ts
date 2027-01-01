@@ -127,14 +127,14 @@ async function navigateMountedTargetImpl({
   timeoutMs = 6000,
   allowFallback = false,
 }: NavigateMountedTargetOptions): Promise<NavigationResult> {
-  const target = elementTarget ? (elementTarget.isConnected && (!root || root.contains(elementTarget)) ? elementTarget : null) : await waitForTarget(targetId, timeoutMs, tokenIsCurrent);
+  const target = elementTarget ?? await waitForTarget(targetId, timeoutMs, tokenIsCurrent);
   if (!tokenIsCurrent()) {
     return { ok: false, targetId, reason: "cancelled" };
   }
-  if (!target) {
+  if (!target?.isConnected || (root && !root.contains(target))) {
     if (allowFallback && fallbackId) {
       const fallback = document.getElementById(fallbackId);
-      if (fallback) {
+      if (fallback?.isConnected && (!root || root.contains(fallback))) {
         const fallbackAlignment = await stabilizeTargetAlignment({
           root,
           target: fallback,
@@ -282,7 +282,7 @@ export async function restoreScrollAnchor({
   let ownedScrollOffset = scrollOffsetAtCapture;
   const scrollIsCurrent = () => ownedScrollOffset === undefined
     || (Number.isFinite(ownedScrollOffset) && scrollOffset() === ownedScrollOffset);
-  if (!target || !tokenIsCurrent() || !scrollIsCurrent()) return false;
+  if (!target?.isConnected || (root && !root.contains(target)) || !tokenIsCurrent() || !scrollIsCurrent()) return false;
   const owner = claimReaderPosition(root);
   const startedAt = window.performance.now();
   let lastChangeAt = startedAt;
@@ -304,7 +304,7 @@ export async function restoreScrollAnchor({
     };
     const check = () => {
       frame = 0;
-      if (!owner.current() || !tokenIsCurrent() || !target.isConnected || !scrollIsCurrent()) {
+      if (!owner.current() || !tokenIsCurrent() || !target.isConnected || (root && !root.contains(target)) || !scrollIsCurrent()) {
         finish(false);
         return;
       }
@@ -551,7 +551,7 @@ async function stabilizeTargetAlignment({
         finish({ stable: false, usedTextAnchor, textAnchorMissing: wantsTextAnchor && !usedTextAnchor });
         return;
       }
-      if (!target.isConnected) {
+      if (!target.isConnected || (root && !root.contains(target))) {
         finish({ stable: false, usedTextAnchor, textAnchorMissing: wantsTextAnchor && !usedTextAnchor });
         return;
       }
