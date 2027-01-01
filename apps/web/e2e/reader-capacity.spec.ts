@@ -102,6 +102,16 @@ for (const profile of profiles) {
       // above. Do not feed megabytes of duplicate JSON through the runner's
       // log masker while it is starting the next timed browser fixture.
       console.info(`[reader-capacity] ${measurementName} cold=${runs.map(r => r.longestTask).join(",")}ms warmMonotonic=${warm.scrollMonotonic}`);
+      // An earlier assertion can stop the loop before a later slow run is
+      // reported. Keep only timings here, even when the artifact has expired.
+      for (const run of runs) {
+        if (run.longTaskSpans.length) {
+          console.info(`[reader-timing] ${measurementName} ${JSON.stringify({
+            run: run.run, p95: run.p95FrameInterval, total: run.longTaskTotal,
+            spans: run.longTaskSpans.map(({ startTime, duration }) => [startTime, duration]),
+          })}`);
+        }
+      }
 
       for (const run of runs) {
         expect(run.scrollMonotonic).toBe(true);

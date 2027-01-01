@@ -196,6 +196,15 @@ test("a diagnostic replay accidentally bound to the baseline is rejected by actu
   assert.throws(() => assertOrdinaryFailure(result));
 });
 
+test("comparison artifacts keep separate names for each run and attempt, including failed gates", () => {
+  const upload = workflow.split("      - name: Preserve comparison measurements\n")[1];
+  assert.match(upload, /^        if: always\(\)\n/);
+  assert.match(upload, /^          name: reading-performance-comparison-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/m);
+  assert.doesNotMatch(upload, /^\s*overwrite:/m);
+  assert.match(upload, /^\s*if-no-files-found: error$/m);
+  assert.match(upload, /\$\{\{ runner\.temp \}\}\/reading-comparison\n\s+apps\/web\/test-results\/reader-capacity-\*/);
+});
+
 test("the shared primary harness, original nine-case sequence, result gate and native bounds remain intact", () => {
   assert.match(script, /for phase in baseline candidate; do\n  run_phase "\$phase"\ndone/);
   assert.match(script, /cp "\$RUNNER_TEMP\/reading-comparison\/harness\.ts" apps\/web\/e2e\/reader-capacity\.spec\.ts/);
