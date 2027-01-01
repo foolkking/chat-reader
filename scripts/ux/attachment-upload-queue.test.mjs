@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = require("typescript");
 const apiAst = ts.createSourceFile("api.ts", readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
-const staging = ["ApiRequestError", "isAttachmentStagingBusy"].map(name => {
+const staging = ["ApiRequestError", "isAttachmentStagingBusy", "uploadWriteIssue"].map(name => {
   const declaration = apiAst.statements.find(node => node.name?.text === name);
   assert.ok(declaration, name);
   return declaration.getText(apiAst);
@@ -66,6 +66,29 @@ function fixture(maxPendingUploads = 100) {
     files(value) { files = value; }, session(value) { session = { ...session, ...value }; },
     failRefresh() { refreshError = true; }, retire() { generation++; api.unmount(); } };
 }
+
+test("disk and interrupted-write failures keep the original receipt for verification", async () => {
+  for (const [status, code, reason] of [
+    [507, "DISK_FULL", "storage_full"],
+    [503, "UPLOAD_WRITE_INCOMPLETE", "incomplete_write"],
+  ]) {
+    const f = fixture();
+    f.upload(id => ({
+      promise: Promise.reject(new f.api.ApiRequestError("write interrupted", status,
+        `/api/attachment-upload-sessions/${id}/items`, code)), cancel() {},
+    }));
+    await f.api.uploadFiles([file("one.txt")]);
+    const entry = f.api.snapshot().queue[0];
+    assert.equal(entry.error, reason);
+    assert.equal(entry.status, "unknown");
+    assert.equal(entry.uploadAttempted, true);
+    assert.equal(entry.sessionId, f.calls.uploaded[0].session);
+    f.api.retryUpload(entry);
+    await setImmediate();
+    assert.equal(f.calls.uploaded.length, 1);
+    assert.equal(f.calls.finalized.length, 0);
+  }
+});
 
 test("only a confirmed staging refusal for this session can resend the same item without checking", async () => {
   for (const [code, status, otherSession, retry] of [
