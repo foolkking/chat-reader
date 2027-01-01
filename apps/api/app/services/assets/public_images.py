@@ -7,6 +7,7 @@ import secrets
 import uuid
 
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy import LargeBinary, case, cast, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.attachment import AssetDerivative, AssetObject, Attachment, MessageVersionAttachment
@@ -32,6 +33,7 @@ PREVIEW_VERSION = "browser-png-v1"
 MAX_PREVIEW_BYTES = 4 * 1024 * 1024
 MAX_SVG_BYTES = 2 * 1024 * 1024
 MAX_COPY_BYTES = 4 * 1024 * 1024
+MAX_COPY_ATTACHMENTS = 1000
 MAX_COPY_IMAGES = 100
 
 
@@ -46,10 +48,17 @@ def message_copy_source(db: Session, message_id: uuid.UUID, scope: OwnershipScop
         raise AttachmentAccessError("Message not found.")
     if base_version_id is not None and message.current_version_id != base_version_id:
         raise AttachmentAccessError("The message version changed. Refresh before copying.", 409)
-    version = db.query(MessageVersion).filter_by(id=message.current_version_id, message_id=message.id).first()
+    # Keep the byte check and the private source in one snapshot. A rejected
+    # copy must not transfer the body, plain text or render blocks to Python.
+    text = MessageVersion.display_text
+    size = (func.length(cast(text, LargeBinary)) if db.get_bind().dialect.name == "sqlite"
+            else func.octet_length(text))
+    version = db.query(
+        MessageVersion.id, case((size <= MAX_COPY_BYTES, text)).label("display_text"),
+    ).filter(MessageVersion.id == message.current_version_id, MessageVersion.message_id == message.id).first()
     if version is None:
         raise AttachmentAccessError("Message version not found.")
-    if len(version.display_text.encode("utf-8")) > MAX_COPY_BYTES:
+    if version.display_text is None:
         raise AttachmentAccessError("Message exceeds the 4 MiB copy limit. Use export instead.", 413)
     ids = set()
     for reference in attachment_references(version.display_text):
@@ -57,10 +66,14 @@ def message_copy_source(db: Session, message_id: uuid.UUID, scope: OwnershipScop
             ids.add(uuid.UUID(reference.identifier))
         except ValueError:
             pass
+        if len(ids) > MAX_COPY_ATTACHMENTS:
+            raise AttachmentAccessError("Message exceeds the attachment copy limit. Use export instead.", 413)
+    # Limit distinct IDs, not occurrences. Multiple references to the same file
+    # must not hide a later unique attachment or consume an extra slot.
     ids.update(row[0] for row in db.query(MessageVersionAttachment.attachment_id).filter(
         MessageVersionAttachment.message_version_id == version.id,
-    ))
-    if len(ids) > 1000:
+    ).distinct().limit(MAX_COPY_ATTACHMENTS + 1))
+    if len(ids) > MAX_COPY_ATTACHMENTS:
         raise AttachmentAccessError("Message exceeds the attachment copy limit. Use export instead.", 413)
     attachments = db.query(Attachment).options(joinedload(Attachment.asset_object)).filter(
         Attachment.id.in_(ids), Attachment.conversation_id == message.conversation_id,

@@ -91,3 +91,16 @@ test("captured source coordinates and AST node budget fail closed", () => {
   probe = createMessageCopyProbe({ markdown: "x", attachments });
   assert.throws(() => probe.plugin()({ type: "root", children: Array.from({ length: 100_000 }, () => ({ type: "text" })) }), /COPY_TOO_LARGE/);
 });
+test("copy measures UTF-8 bytes and counts unique public images before any publication", () => {
+  const markdown = "中".repeat(1_398_100) + "tail";
+  assert.equal(Buffer.byteLength(markdown), 4 << 20);
+  assert.doesNotThrow(() => createMessageCopyProbe({ markdown, attachments: [] }));
+  assert.throws(() => createMessageCopyProbe({ markdown: markdown + "!", attachments: [] }), /COPY_TOO_LARGE/);
+  const images = Array.from({ length: 101 }, (_, i) => ({
+    ...attachments[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+  }));
+  const links = images.map(item => `![icon](cr-asset://${item.id})`);
+  const within = analyse([links[0], ...links.slice(0, 100)].join("\n"), images);
+  assert.deepEqual(within.imageIds, images.slice(0, 100).map(item => item.id));
+  assert.throws(() => analyse(links.join("\n"), images), /COPY_TOO_MANY_IMAGES/);
+});

@@ -85,7 +85,7 @@ try {
   for (const width of [375, 800, 1440]) for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme, hasTouch: width === 375 });
     const page = await context.newPage(), errors = [];
-    let plans = 0, publications = 0, failPlan = false, exportedSelection;
+    let plans = 0, publications = 0, failPlan = false, exportedSelection, imagePlan;
     page.on("pageerror", error => errors.push(String(error)));
     await page.addInitScript(({ locale, theme }) => {
       window.gateLocale = locale; window.gateTheme = theme;
@@ -103,6 +103,7 @@ try {
       if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: styles.css });
       if (url.pathname.endsWith("/markdown-copy") && request.method() === "GET") {
         plans++;
+        if (imagePlan) return route.fulfill({ json: imagePlan });
         return failPlan ? route.fulfill({ status: 413, json: { detail: "Synthetic copy limit" } })
           : route.fulfill({ json: { version_id: "synthetic-version", markdown: "Synthetic text with a complete tail.", attachments: [] } });
       }
@@ -178,6 +179,26 @@ try {
       for await (const chunk of stream) chunks.push(chunk);
       assert.equal(Buffer.concat(chunks).toString(), "Synthetic text with a complete tail.");
       assert.equal(exportedSelection, "synthetic-message");
+      await page.getByRole("button", { name: zh ? "关闭复制提示" : "Dismiss copy notice" }).click();
+      // The private plan may fit the text budget but exceed the independent
+      // public-image limit. No partial publish or fallback to a wider export.
+      const images = Array.from({ length: 101 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        mime_type: "image/png", available: true, source_sha256: "e".repeat(64),
+      }));
+      imagePlan = { version_id: "synthetic-version", attachments: images,
+        markdown: images.map(item => `![private](cr-asset://${item.id})`).join("\n") };
+      failPlan = false;
+      exportedSelection = undefined;
+      const previousPublications = publications;
+      await actions(); await copy.click();
+      await expect(page.getByText(zh ? "内容超出安全复制限制，请使用导出。" : "Content exceeds the safe copy limit. Use export instead.", { exact: true })).toBeVisible();
+      const recovery = page.waitForEvent("download");
+      await page.getByRole("button", { name: zh ? "下载文件" : "Download file", exact: true }).click();
+      assert.equal(await (await recovery).failure(), null);
+      assert.equal(exportedSelection, "synthetic-message");
+      assert.equal(publications, previousPublications);
+      imagePlan = undefined;
       await page.getByRole("button", { name: zh ? "关闭复制提示" : "Dismiss copy notice" }).click();
       const bookmark = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("chat-reader:create-bookmark", {
         detail: { conversationId: "synthetic-conversation", messageId: "synthetic-message" } })));

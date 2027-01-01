@@ -6,11 +6,12 @@ from contextlib import contextmanager
 
 import pytest
 from PIL import Image, PngImagePlugin
+from sqlalchemy import event
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import app
-from app.models.attachment import AssetDerivative, AssetObject, Attachment
+from app.models.attachment import AssetDerivative, AssetObject, Attachment, MessageVersionAttachment
 from app.models.attachment_public_link import AttachmentPublicLink
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -339,3 +340,81 @@ def test_preview_late_transaction_failure_removes_only_its_new_object(client, mo
     with database() as db:
         assert db.query(AssetDerivative).count() == 0
     assert upload_svg(client, case).status_code == 204
+
+
+def _replace_source(case, text):
+    with database() as db:
+        version = db.get(MessageVersion, uuid.UUID(case["version"]))
+        version.display_text = version.plain_text = text
+        version.content_hash = hashlib.sha256(text.encode()).hexdigest()
+        db.commit()
+
+
+def test_copy_utf8_budget_precedes_materialization_and_keeps_selected_export(client, monkeypatch, tmp_path):
+    case = seed(monkeypatch, tmp_path)
+    path = f"/api/messages/{case['message']}/markdown-copy"
+    text = "中" * 1_398_100 + "tail"
+    assert len(text.encode()) == 4 << 20
+    _replace_source(case, text)
+    assert client.get(path).json()["markdown"] == text
+    _replace_source(case, text + "!")
+    loaded = []
+
+    def record_load(version, _context):
+        loaded.append(version.id)
+
+    event.listen(MessageVersion, "load", record_load)
+    try:
+        assert client.get(path).status_code == 413
+        assert publish(client, case).status_code == 413
+    finally:
+        event.remove(MessageVersion, "load", record_load)
+    result = client.get(f"/api/conversations/{case['conversation']}/exports/markdown",
+                        params={"message_ids": case["message"]})
+    assert result.status_code == 200
+    assert result.content.count((text + "!").encode()) == 1
+    assert not loaded, "copy admission loaded the complete version and its render blocks"
+    with database() as db:
+        assert db.query(AttachmentPublicLink).count() == 0
+
+
+def _link_images(case, count):
+    ids = [uuid.uuid4() for _ in range(count)]
+    with database() as db:
+        db.add_all(Attachment(id=identifier, conversation_id=uuid.UUID(case["conversation"]),
+                              asset_object_id=uuid.UUID(case["raster_asset"]), original_filename="synthetic.png",
+                              display_name="synthetic.png", detected_mime_type="image/png", status="available")
+                   for identifier in ids)
+        db.flush()
+        db.add_all(MessageVersionAttachment(message_version_id=uuid.UUID(case["version"]),
+                                            attachment_id=identifier, display_order=i)
+                   for i, identifier in enumerate([ids[0], ids[0], *ids]))
+        db.commit()
+    return [str(identifier) for identifier in ids]
+
+
+def test_copy_counts_distinct_attachments_across_inline_and_linked_sources(client, monkeypatch, tmp_path):
+    case = seed(monkeypatch, tmp_path)
+    ids = _link_images(case, 997)
+    path = f"/api/messages/{case['message']}/markdown-copy"
+    plan = client.get(path)
+    assert plan.status_code == 200
+    assert {item["id"] for item in plan.json()["attachments"]} == {*ids, case["raster"], case["file"], case["svg"]}
+    _link_images(case, 1)
+    assert client.get(path).status_code == 413
+    assert publish(client, case).status_code == 413
+    with database() as db:
+        assert db.query(AttachmentPublicLink).count() == 0
+
+
+def test_copy_image_publication_limit_is_atomic(client, monkeypatch, tmp_path):
+    case = seed(monkeypatch, tmp_path)
+    ids = _link_images(case, 101)
+    assert publish(client, case, ids).status_code == 422
+    with database() as db:
+        assert db.query(AttachmentPublicLink).count() == 0
+    response = publish(client, case, ids[:100])
+    assert response.status_code == 200
+    assert set(response.json()["urls"]) == set(ids[:100])
+    with database() as db:
+        assert db.query(AttachmentPublicLink).count() == 100

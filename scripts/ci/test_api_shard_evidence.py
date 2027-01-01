@@ -104,11 +104,16 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8684)
-        self.assertEqual(plan["api"]["expected_passed"], 8681)
+        self.assertEqual(plan["api"]["collected_count"], 8687)
+        self.assertEqual(plan["api"]["expected_passed"], 8684)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1418)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 256)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 259)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 77)
+        self.assertEqual(plan["api"]["collection_revisions"]["tests/test_message_markdown_copy.py"]["added_nodeids"], [
+            "tests/test_message_markdown_copy.py::test_copy_utf8_budget_precedes_materialization_and_keeps_selected_export",
+            "tests/test_message_markdown_copy.py::test_copy_counts_distinct_attachments_across_inline_and_linked_sources",
+            "tests/test_message_markdown_copy.py::test_copy_image_publication_limit_is_atomic",
+        ])
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
