@@ -50,6 +50,39 @@ async function jobHash(id: string) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
+// A tab may reload while the host is switching. Retain only the public
+// correlation hash, never a ticket, job ID, version, or replayable command.
+const receiptKey = "chat-reader:pending-program-update";
+function savedReceipt() {
+  try {
+    const hash = sessionStorage.getItem(receiptKey);
+    return hash && /^[a-f0-9]{64}$/.test(hash) ? hash : null;
+  } catch { return null; }
+}
+
+function forgetReceipt(hash: string | null) {
+  try {
+    if (hash && savedReceipt() === hash) sessionStorage.removeItem(receiptKey);
+  } catch { /* Storage may be disabled after the command was accepted. */ }
+}
+
+async function readInitialState(signal: AbortSignal) {
+  const hash = savedReceipt();
+  const value = await request<State>(base, signal).catch(error => {
+    if (!signal.aborted && message(error) === "ACCESS_DENIED") forgetReceipt(hash);
+    throw error;
+  });
+  if (!hash || signal.aborted) return { value };
+  const matches = value.job && await jobHash(value.job.id) === hash;
+  if (signal.aborted) return { value };
+  if (!matches) {
+    forgetReceipt(hash);
+    // Never obscure a host recovery instruction with a missing receipt.
+    if (value.job?.phase !== "recovery_required") throw new Error("JOB_CHANGED");
+  }
+  return { value, tracked: matches ? value.job?.id : undefined, hash };
+}
+
 export function useVersionUpdate() {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState("");
@@ -60,6 +93,7 @@ export function useVersionUpdate() {
   // Keep the expected ID across a lost receipt and a manual refresh. The host
   // can still be reporting a successful job from before this request.
   const [trackedId, setTrackedId] = useState<string>();
+  const receipt = useRef<string | null>(null);
   const completedHere = !!trackedId && state?.job?.id === trackedId && state.job.phase === "succeeded";
   const command = useRef<AbortController | null>(null);
   const active = state?.job && !finished.has(state.job.phase) ? state.job : null;
@@ -67,11 +101,22 @@ export function useVersionUpdate() {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<State>(base, controller.signal).then(value => {
-      if (!controller.signal.aborted) setState(value);
+    readInitialState(controller.signal).then(({ value, tracked, hash }) => {
+      if (controller.signal.aborted) return;
+      receipt.current = hash ?? null;
+      setTrackedId(tracked);
+      setState(value);
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => { controller.abort(); command.current?.abort(); };
   }, []);
+
+  useEffect(() => {
+    if ((state?.job && state.job.id === trackedId && finished.has(state.job.phase))
+      || ["JOB_CHANGED", "ACCESS_DENIED", "UPDATE_STATE_CHANGED", "FRESH_LOGIN_REQUIRED"].includes(error)) {
+      forgetReceipt(receipt.current);
+      receipt.current = null;
+    }
+  }, [state, trackedId, error]);
 
   useEffect(() => {
     if (!id || busy) return;
@@ -140,8 +185,15 @@ export function useVersionUpdate() {
     let submitted: Job | undefined;
     try {
       if (kind === "read" || kind === "check") {
-        const value = kind === "read" ? await request<State>(base, signal) : await request<State>(base + "/check", signal, {});
+        const initial = kind === "read" && !state ? await readInitialState(signal) : null;
+        const value = initial?.value ?? (kind === "read"
+          ? await request<State>(base, signal)
+          : await request<State>(base + "/check", signal, {}));
         if (!signal.aborted) {
+          if (initial?.tracked) {
+            receipt.current = initial.hash ?? null;
+            setTrackedId(initial.tracked);
+          }
           if (active && value.job?.id !== active.id) {
             setTrackedId(active.id); setState(null); setDisconnected(false); setError("JOB_CHANGED");
             return;
@@ -157,6 +209,10 @@ export function useVersionUpdate() {
       // Receipt must arrive before the host may fence the application. Never retry a POST.
       const ticket = await request<{ ready: boolean }>(base + "/ticket", signal, { id: nextId });
       if (!ticket.ready || signal.aborted) throw new Error("TICKET_UNAVAILABLE");
+      const hash = await jobHash(nextId);
+      if (signal.aborted) return;
+      receipt.current = hash;
+      try { sessionStorage.setItem(receiptKey, hash); } catch { /* In-memory tracking still works. */ }
       submitted = { id: nextId, action: kind, phase: "unconfirmed", target };
       setTrackedId(nextId);
       const result = await request<State>(base + "/" + kind, signal, {

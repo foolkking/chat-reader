@@ -142,10 +142,53 @@ export async function exerciseUpdatePanel({ page, panel, expect, width, locale, 
   await expect(button(/刷新页面|Reload page/)).toHaveCount(0);
   await expect(button(/下载并验证|Download and verify/)).toBeEnabled();
   assert.deepEqual(writes, ["ticket", "prepare", "ticket", "apply", "ticket", "prepare"]);
+  if (width === 375 && zh) {
+    // Reload the entire document after the host switched but before a poll
+    // could confirm it. The old tab can no longer provide React state.
+    lostBeforeStart = false;
+    state.prepared = true;
+    state.plan = { mode: "program", roles: ["api", "web"] };
+    state.preparation = "f".repeat(32);
+    state.job = { action: "prepare", id: state.preparation, phase: "prepared" };
+    await reloadPanel();
+    await restart.click();
+    await button(/确认重启|Confirm restart/).evaluate(el => { el.click(); el.click(); });
+    await expect(step).toHaveText("切换");
+    const expected = [...writes];
+    assert.deepEqual(expected.slice(6), ["ticket", "apply"]);
+    const accepted = state.job.id;
+    const savedHash = () => page.evaluate(() => sessionStorage.getItem("chat-reader:pending-program-update"));
+    assert.equal(await savedHash(), createHash("sha256").update(accepted).digest("hex"));
+    assert.equal(await page.evaluate(id => JSON.stringify(sessionStorage).includes(id), accepted), false);
+    if (!reduced) state.job.id = "9".repeat(32);
+    state.job.phase = "succeeded";
+    fenced = false;
+    offline = reduced;
+    Object.assign(state, { current: state.target, target: undefined, target_id: undefined, prepared: false });
+    await page.reload();
+    await toggle.click();
+    if (reduced) {
+      await expect(section.getByRole("alert")).toBeVisible();
+      await expect(section.getByText("更新完成")).toHaveCount(0);
+      offline = false;
+      await button(/重新获取状态/).click();
+      await expect(section.getByRole("status")).toHaveText("更新完成");
+      await expect(button(/刷新页面/)).toBeVisible();
+    } else {
+      await expect(section.getByRole("alert")).toContainText("未找到本次操作");
+      await expect(section.getByText("更新完成")).toHaveCount(0);
+      await button(/重新获取状态/).click();
+      await expect(section.getByText("v0.1.51", { exact: true })).toBeVisible();
+      await expect(section.getByText("更新完成")).toHaveCount(0);
+    }
+    assert.deepEqual(writes, expected);
+    await expect.poll(savedHash).toBeNull();
+  }
   await toggle.click(); state.job.phase = "recovery_required"; await toggle.click();
   await expect(section.getByRole("alert")).toContainText(zh ? "人工恢复" : "Manual recovery");
   await expect(section.getByRole("button")).toHaveCount(0);
   await toggle.click(); denied = true; await toggle.click();
   await expect(section.getByRole("alert")).toContainText(zh ? "无权" : "Administrator access");
   await expect(section.getByText("v0.1.50")).toHaveCount(0);
+  await expect(section.getByText("v0.1.51")).toHaveCount(0);
 }
