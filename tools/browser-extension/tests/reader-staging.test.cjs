@@ -2,9 +2,10 @@
 // space before its new file becomes visible to getFile().
 const test = require("node:test"), assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
+const {openDiskFile, writeSparseTail} = require("./support/reader-disk-file.cjs");
 globalThis.fflate = require("../reader/vendor/fflate-0.8.3.js");
 globalThis.FastTextExporter = require("../extension/fast-text.js");
-for (const name of ["progress","routes","sha256","source-file","package","visible","zip-source","archive-source"])
+for (const name of ["progress","routes","sha256","source-file","package","upload","visible","zip-source","archive-source"])
   require("../reader/" + name + ".js");
 const MiB = 1024 * 1024;
 const sha = data => createHash("sha256").update(data).digest("hex");
@@ -206,7 +207,7 @@ function folders(t) {
     async getFileHandle(name){
       const p=path.join(dir,name);
       assert.equal(path.dirname(p),dir);
-      return {getFile:()=>fs.openAsBlob(p),async createWritable(){
+      return {getFile:()=>openDiskFile(p,262144+28),async createWritable(){
         const f=await fs.promises.open(p,"w");
         return {async write(bytes){
           state.max=Math.max(state.max,bytes.size);
@@ -281,6 +282,103 @@ test("a full browser store can use an encrypted folder for catalogue, assets and
   await root.removeEntry(key,{recursive:true});
   assert.deepEqual(fs.readdirSync(parent.path),[]);
   assert.equal(state.records.size,0);
+});
+
+// Build only the authenticated suffix of a sealed file. The 28 bytes of IV and
+// tag per frame put the physical 4 GiB crossing two frames before the logical one.
+async function largeFolderFixture(t, tail) {
+  const {api,parent,fs,path,state}=folders(t),root=await api.root(),device="paired",key=crypto.randomUUID();
+  await api.choose(device,parent);
+  await root.getDirectoryHandle(key,{create:true,device});
+  const entry=state.records.get(key),filename=path.join(entry.dir.path,entry.prefix+"import.zip.bin");
+  const block=262144, boundary=2**32, last=boundary/block, first=last-2;
+  const bytes=Buffer.alloc(2*block+tail),frames=[];
+  for(let i=0;i<bytes.length;i++)bytes[i]=i%251;
+  for(let index=first;index<=last;index++){
+    const iv=crypto.getRandomValues(new Uint8Array(12)),start=(index-first)*block;
+    const additionalData=Buffer.from(`import.zip/${index}/${Number(index===last)}`);
+    const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData},entry.key,bytes.subarray(start,start+block));
+    frames.push(iv,Buffer.from(cipher));
+  }
+  writeSparseTail(filename,first*(block+28),Buffer.concat(frames));
+  assert.equal(fs.statSync(filename).size,boundary+tail+(last+1)*28);
+  const reopen=async()=>{
+    const dir=await (await api.root()).getDirectoryHandle(key,{device});
+    return (await dir.getFileHandle("import.zip")).getFile();
+  };
+  t.after(async()=>{
+    state.allowed=true;
+    await root.removeEntry(key,{recursive:true});
+    assert.ok(!state.records.has(key));
+    assert.deepEqual(fs.readdirSync(parent.path),[]);
+  });
+  return {api,device,state,key,fs,filename,reopen,block,boundary,bytes};
+}
+
+test("encrypted folder resumes across 4 GiB after a lost acknowledgement and a storage switch",async t=>{
+  const {api,device,state,key,reopen,block,boundary,bytes}=await largeFolderFixture(t,37);
+  const file=await reopen(),size=boundary+37,base=boundary-2*block;
+  assert.equal(file.size,size);
+  assert.equal(file.encrypted,true);
+  const cross=file.slice(-64).slice(10,-2);
+  assert.deepEqual(Buffer.from(await new Response(cross.stream()).arrayBuffer()),bytes.subarray(-54,-2));
+
+  // Model an already accepted prefix. Check every remaining byte and chunk
+  // digest independently; the sparse prefix is never read or sent.
+  const sent=[],progress=[],calls=[],endpoint="transfers/"+key;
+  let offset=base+13;
+  const upload=file=>ReaderUpload({key,file,binding:{size},report:step=>progress.push(step.done),
+    async request(route,options){
+      calls.push(route);
+      if(route==="requests/"+key)return Response.json({id:null});
+      if(route===endpoint){
+        assert.equal(JSON.parse(options.body).size,size);
+        return Response.json({size,offset,chunk_bytes:block});
+      }
+      if(route===endpoint+"/finish"){
+        assert.equal(offset,size);
+        return Response.json({id:"accepted"});
+      }
+      assert.equal(route,endpoint+"/chunks");
+      const form=options.body,part=Buffer.from(await form.get("chunk").arrayBuffer());
+      assert.equal(form.get("offset"),String(offset));
+      assert.deepEqual(part,bytes.subarray(offset-base,offset-base+block));
+      assert.equal(form.get("sha256"),sha(part));
+      sent.push(offset);
+      offset+=part.length;
+      if(sent.length===2)throw TypeError("lost acknowledgement");
+      return Response.json({size,offset});
+    }});
+  await assert.rejects(upload(file),/lost acknowledgement/);
+  assert.equal(offset,boundary+13);
+  assert.deepEqual(progress,[base+13,base+block+13]);
+  await api.choose(device,null);
+  state.allowed=false;
+  await assert.rejects(reopen(),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  const fresh=await (await api.root()).getDirectoryHandle(crypto.randomUUID(),{create:true,device});
+  assert.ok(fresh.files instanceof Map,"only new tasks switch to OPFS");
+  state.allowed=true;
+  const retry=calls.length;
+  assert.equal((await upload(await reopen())).id,"accepted");
+  assert.deepEqual(calls.slice(retry),["requests/"+key,endpoint,endpoint+"/chunks",endpoint+"/finish"]);
+  assert.deepEqual(sent,[base+13,base+block+13,boundary+13]);
+  assert.deepEqual(progress.slice(2),[boundary+13,size]);
+});
+
+test("an exact 4 GiB plaintext requires its authenticated empty final frame on reopen",async t=>{
+  const {fs,filename,reopen,boundary,bytes}=await largeFolderFixture(t,0);
+  const file=await reopen();
+  assert.equal(file.size,boundary);
+  assert.deepEqual(Buffer.from(await file.slice(-17).arrayBuffer()),bytes.subarray(-17));
+  const end=fs.statSync(filename).size,fd=fs.openSync(filename,"r+"),tag=Buffer.alloc(1);
+  try{
+    assert.equal(fs.readSync(fd,tag,0,1,end-1),1);
+    tag[0]^=1;
+    assert.equal(fs.writeSync(fd,tag,0,1,end-1),1);
+  }finally{fs.closeSync(fd);}
+  await assert.rejects(reopen(),{name:"OperationError"});
+  fs.truncateSync(filename,end-28);
+  await assert.rejects(reopen(),{code:"STAGING_FOLDER_UNAVAILABLE"});
 });
 
 test("folder reads authenticate frames and cleanup never follows unrelated files",async t=>{

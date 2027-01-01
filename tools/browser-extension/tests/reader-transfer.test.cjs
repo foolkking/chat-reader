@@ -3,6 +3,7 @@
 const test = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), fsp = fs.promises, path = require("node:path");
 const crypto = require("node:crypto"), readline = require("node:readline");
+const {openDiskFile, writeSparseTail} = require("./support/reader-disk-file.cjs");
 globalThis.fflate = require("../reader/vendor/fflate-0.8.3.js");
 require("../reader/sha256.js");
 require("../reader/package.js");
@@ -27,7 +28,7 @@ function directory(root, writes) {
       assert.match(name, /^[\w.-]+$/);
       const filename = path.join(root, name);
       return {
-        getFile: () => fs.openAsBlob(filename),
+        getFile: () => openDiskFile(filename),
         async createWritable() {
           const handle = await fsp.open(filename, "w");
           let closed = false;
@@ -46,6 +47,41 @@ function directory(root, writes) {
     }
   };
 }
+
+test("disk-backed OPFS handles preserve offsets at and above 4 GiB and reject short reads", async t => {
+  const root = tempRoot(), filename = path.join(root, "import.zip"), boundary = 2 ** 32;
+  const handle = await directory(root, {}).getFileHandle("import.zip");
+  writeSparseTail(filename, boundary - 4, Buffer.from("left"));
+  t.after(() => fs.unlinkSync(filename));
+  const exact = await handle.getFile();
+  assert.equal(exact.size, boundary);
+  assert.equal(await exact.slice(-4).text(), "left");
+  fs.appendFileSync(filename, "right");
+  const file = await handle.getFile();
+  assert.equal(file.size, boundary + 5);
+  const part = file.slice(boundary - 4, boundary + 2);
+  assert.ok(part instanceof Blob, "plain upload slices must work with FormData");
+  assert.equal(await part.text(), "leftri");
+  assert.equal(await file.slice(boundary + 1, boundary + 100).text(), "ight");
+  assert.equal(file.slice(boundary + 5).size, 0);
+  assert.throws(() => file.slice(0, 8 * MiB + 1), /Unexpected disk range/);
+
+  // Acknowledging only the low 32 bits must not advance progress or finish.
+  const progress = [];
+  await assert.rejects(ReaderUpload({key: "large", file, binding: {size: file.size},
+    report: step => progress.push(step.done), async request(route, options) {
+      if (route === "requests/large") return Response.json({id: null});
+      if (route === "transfers/large") return Response.json({size: file.size, offset: boundary - 4, chunk_bytes: 9});
+      assert.equal(route, "transfers/large/chunks");
+      assert.equal(options.body.get("offset"), String(boundary - 4));
+      assert.equal(await options.body.get("chunk").text(), "leftright");
+      assert.equal(options.body.get("sha256"), sha("leftright"));
+      return Response.json({size: file.size, offset: 5});
+    }}), {code: "UPLOAD_OFFSET_INVALID"});
+  assert.deepEqual(progress, [boundary - 4]);
+  fs.truncateSync(filename, boundary + 2);
+  await assert.rejects(async () => file.slice(boundary).arrayBuffer(), /short read/i);
+});
 
 async function hashFile(filename) {
   const digest = crypto.createHash("sha256");
