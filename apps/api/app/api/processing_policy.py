@@ -111,13 +111,18 @@ async def request_processing_policy(request: Request, db: Session = Depends(get_
     if not relevant:
         yield
         return
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        from app.services.account_storage import watch_account
+        watch_account(db, ownership_scope_from_request(request).owner_user_id)
+    if request.method == "POST" and getattr(request.scope.get("route"), "path", None) == "/api/imports/preview":
+        # The synchronous preview binds the parser and checks both file limits
+        # together with the live import permission after the preview queue.
+        yield
+        return
     # Async generator owns the ContextVar in the ASGI task; sync endpoints get
     # its context in the thread pool. No DB connection lives beyond this request.
     values = getattr(request.state, "content_quotas", None)
     if values is None:
         values = await run_in_threadpool(scoped_policy, db, ownership_scope_from_request(request).owner_user_id, initialize=False)
-    if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        from app.services.account_storage import watch_account
-        watch_account(db, ownership_scope_from_request(request).owner_user_id)
     with processing_values(values):
         yield

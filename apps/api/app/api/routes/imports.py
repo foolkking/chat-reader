@@ -51,7 +51,8 @@ from app.services.import_pipeline.draft_store import attach_import_draft
 from app.services.content_cleanup import queue_import_scan
 from app.services.storage.local_storage import save_import_file_stream
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
-from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
+from app.services.feature_policies import get_feature_policy, scoped_policy
+from app.services.processing_quotas import processing_values
 from app.services.uploads import (
     UploadLimitError, bounded_upload_staging_sync, upload_size,
 )
@@ -99,17 +100,24 @@ def preview_import(
                 "message": "Single-conversation .cr archives are no longer supported. Use a personal or system archive.",
             },
         )
-    return _preview_indexed_sources(files, db, ownership_scope)
+    # Keep the instance row alive for scoped_policy's identity-map lookup.
+    # One owner policy governs both file checks and the entire parser call.
+    policy = get_feature_policy(db)
+    if not policy.allow_user_import:
+        raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
+    limits = scoped_policy(db, ownership_scope.owner_user_id)
+    with processing_values(limits):
+        return _preview_indexed_sources(files, db, ownership_scope, limits)
 
 
-def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_scope: OwnershipScope) -> ImportPreviewResponse:
+def _preview_indexed_sources(
+    files: list[UploadFile], db: Session, ownership_scope: OwnershipScope, limits: dict,
+) -> ImportPreviewResponse:
     """Stage the sources in upload order; keep both companion files off the heap."""
     settings = get_settings()
-    if not get_feature_policy(db).allow_user_import:
-        raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
-    max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
+    max_size_mb = limits["import_size_mb"]
     max_bytes = max_size_mb * 1024 * 1024 or None
-    total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
+    total_limit = limits["import_total_mb"] * 1024 * 1024
     total = 0
     for upload in files:
         extension = _extension(upload.filename or "")

@@ -228,3 +228,67 @@ def test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry(
     assert saved.status_code == 200, saved.text
     assert len(saved.json()["conversation_ids"]) == 1
     assert len(client.get("/api/conversations").json()) == 1
+
+
+def test_preview_binds_one_live_policy_for_the_owner_and_parser(client: TestClient, monkeypatch):
+    from contextlib import contextmanager
+
+    from sqlalchemy import event
+    from app.models.support_request import UserLimitOverride
+    from app.services.adaptive_import import analysis
+    from app.services.feature_policies import get_feature_policy
+    from app.services.processing_quotas import processing_quota
+
+    sessions = contextmanager(app.dependency_overrides[get_db])
+    with sessions() as db:
+        engine = db.get_bind()
+        policy = get_feature_policy(db)
+        policy.maximum_import_size_mb = 1
+        policy.maximum_import_total_mb = 1
+        db.add(UserLimitOverride(user_id=LEGACY_OWNER_USER_ID, import_size_mb=0,
+                                 import_total_mb=0, canonical_messages=9))
+        db.commit()
+
+    reads, observed = [], []
+    original = analysis.analyze_documents
+
+    def analyze(*args, **kwargs):
+        observed.append(processing_quota("canonical_messages"))
+        return original(*args, **kwargs)
+
+    def count_reads(_conn, _cursor, sql, *_):
+        if sql.lstrip().upper().startswith("SELECT") and any(
+            table in sql for table in ("instance_feature_policies", "user_limit_overrides")
+        ):
+            reads.append(1)
+
+    monkeypatch.setattr(analysis, "analyze_documents", analyze)
+    payload = b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[]}' + b" " * 1024**2
+
+    def preview():
+        return client.post("/api/imports/preview", files={"files": ("one.json", payload, "application/json")})
+
+    event.listen(engine, "before_cursor_execute", count_reads)
+    try:
+        assert preview().status_code == 200
+        assert observed == [9]
+        assert 1 <= len(reads) <= 2
+        with sessions() as db:
+            override = db.get(UserLimitOverride, LEGACY_OWNER_USER_ID)
+            override.import_total_mb = None
+            db.commit()
+        total = preview()
+        assert total.status_code == 413 and total.json()["detail"]["code"] == "IMPORT_TOTAL_SIZE_LIMIT"
+        with sessions() as db:
+            override = db.get(UserLimitOverride, LEGACY_OWNER_USER_ID)
+            override.import_size_mb = None
+            db.commit()
+        single = preview()
+        assert single.status_code == 413 and single.json()["detail"]["code"] == "FILE_TOO_LARGE"
+        with sessions() as db:
+            get_feature_policy(db).allow_user_import = False
+            db.commit()
+        assert preview().status_code == 403
+        assert observed == [9]
+    finally:
+        event.remove(engine, "before_cursor_execute", count_reads)

@@ -3464,7 +3464,7 @@
     },
     "tests/test_import_preview_api.py": {
       "previous_source_lf_sha256": "5ff037c26ffc77ac65aa230cc2dc6d4321c70e2e1c2537ac4303ae08ab15d90e",
-      "source_lf_sha256": "ab33f3c2902014fcf5164fd75123ecda278fbf14956e444897d10da229b148c6",
+      "source_lf_sha256": "21a76c3e13710b7925aa460b8263d14d062841710440dc412fbadc9eb914a892",
       "previous_nodeids": [
         "tests/test_import_preview_api.py::test_preview_exporter_json_and_read_artifacts",
         "tests/test_import_preview_api.py::test_preview_saves_raw_file",
@@ -3489,10 +3489,13 @@
         "tests/test_import_preview_api.py::test_preview_removed_or_unsupported_profiles_return_422[notes.txt-plain transcript-text/plain]",
         "tests/test_import_preview_api.py::test_removed_crbundle_product_route_is_not_exposed",
         "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[0]",
-        "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[None]"
+        "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[None]",
+        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser"
       ],
-      "added_nodeids": [],
-      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order. Dispose the database after each synthetic fixture and release the cached dependency closure."
+      "added_nodeids": [
+        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser"
+      ],
+      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order. Dispose the database after each synthetic fixture and release the cached dependency closure. Assert the preview reads at most two policy statements and honors current owner overrides, parser bounds and revocation."
     },
     "tests/test_import_preview_exporter_combo.py": {
       "previous_source_lf_sha256": "bb3f4698c3be83964941efeb6ccbec4b5ba1d7b8a3a46cf7a3b134a34429ce52",
@@ -3580,7 +3583,7 @@
     },
     "tests/test_import_responsiveness.py": {
       "previous_source_lf_sha256": "98e56b2993698f555b42322f205616f1c0acd7dbd4e433634aa22c8ad3097b5d",
-      "source_lf_sha256": "982207f4ff9d4f60b0a2c7ccec75e7c2b7eac46a16ba4f20b9a675451c1cfc39",
+      "source_lf_sha256": "20b7c0d3e83f3387b0cefbf797c4dc4359781f90c7c60e0c35cc5b32ec256cba",
       "previous_nodeids": [
         "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-create]",
         "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-replace]",
@@ -3616,7 +3619,7 @@
         "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[profile]"
       ],
       "added_nodeids": [],
-      "reason": "Bind the existing responsiveness adapter to the current import policy; preserve all 15 node IDs and timing thresholds."
+      "reason": "Bind the existing responsiveness adapter to the current import policy; preserve all 15 node IDs and timing thresholds. Supply real parser defaults with the original synthetic override values when the preview binds its own policy."
     },
     "tests/test_import_source_repair.py": {
       "previous_source_lf_sha256": "a014b1916b0522be8acf63f6a9440e17475a2d36b02cb71d86e8996a57d2e4ef",
