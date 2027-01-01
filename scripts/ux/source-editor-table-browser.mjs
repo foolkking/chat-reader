@@ -83,6 +83,7 @@ import React from "react";
 import * as actualApi from ${JSON.stringify(join(web, "lib/api.ts").replaceAll("\\", "/"))};
 export const ApiRequestError=actualApi.ApiRequestError;
 export const isAttachmentStagingBusy=actualApi.isAttachmentStagingBusy;
+export const uploadWriteIssue=actualApi.uploadWriteIssue;
 const outsideScope=()=>{throw Error("Unexpected API/cleanup call outside this local table gate");};
 export const getConversationAttachments=async(...args)=>window.workspaceUploadScenario
   ? actualApi.getConversationAttachments(...args) : window.syntheticFiles??[];
@@ -574,7 +575,7 @@ try {
       // Upload/file deletion APIs remain rejecting adapters in this scenario.
     });
 
-    for (const scenario of ["ordered","retry-check"]) {
+    for (const scenario of ["ordered","retry-check","storage-full","incomplete-write"]) {
       await run(`${width}px: actual source upload ${scenario} keeps original receipts and single-flight saves`,async()=>{
         const events=[],sessions=new Map(),items=new Map(),attachments=[];
         let resolveSeen,releaseFirst;
@@ -607,13 +608,18 @@ try {
             const item=items.get(ids[0]);assert.ok(item);
             events.push({kind:"finalize-start",filename:item.original_filename});
             if(scenario==="ordered"&&!held) {held=true;resolveSeen();await firstRelease;}
-            if(scenario==="retry-check"&&!failed) {
+            if(scenario!=="ordered"&&!failed) {
               failed=true;events.push({kind:"finalize-failed",filename:item.original_filename});
+              const [status,reason,detail]=scenario==="storage-full"
+                ? [507,"Insufficient Storage",{code:"IMPORT_STORAGE_FULL"}]
+                : scenario==="incomplete-write"
+                  ? [503,"Service Unavailable",{code:"UPLOAD_WRITE_INCOMPLETE"}]
+                  : [500,"Internal Server Error","Synthetic finalize acknowledgement unavailable"];
               injectedHttpErrors.push({
-                text:"Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+                text:`Failed to load resource: the server responded with a status of ${status} (${reason})`,
                 url:request.url(),
               });
-              return route.fulfill({status:500,json:{detail:"Synthetic finalize acknowledgement unavailable"}});
+              return route.fulfill({status,json:{detail}});
             }
             item.validation_status="committed";
             const attachment={id:randomUUID(),source_attachment_id:item.id,display_name:item.original_filename,
@@ -654,9 +660,14 @@ try {
               await retry.click({trial:true});
               await retry.evaluate(button=>{button.click();button.click();});
             };
-            await twice();
-            await expect.poll(()=>events.filter(event=>event.kind==="check").length).toBe(1);
-            await expect(row).toHaveAttribute("data-upload-status","error");
+            if(scenario==="storage-full") {
+              await expect(row.getByRole("status")).toContainText("Server storage is full");
+            } else {
+              if(scenario==="incomplete-write")await expect(row.getByRole("status")).toContainText("Retry checks the receipt first");
+              await twice();
+              await expect.poll(()=>events.filter(event=>event.kind==="check").length).toBe(1);
+              await expect(row).toHaveAttribute("data-upload-status","error");
+            }
             await expect(page.getByTestId("source-editor-create-version")).toBeDisabled();
             assert.equal(events.filter(event=>event.kind==="finalize-start").length,1);
             assert.equal(events.filter(event=>event.kind==="upload").length,1);
@@ -672,7 +683,10 @@ try {
             const end=events.findIndex(event=>event.kind==="finalize-end"&&event.filename==="ordered-a.txt");
             const next=events.findIndex(event=>event.kind==="upload"&&event.filename==="ordered-b.txt");
             assert.ok(end>=0&&next>end,"The next file cannot start before the first canonical finalization.");
-          } else assert.equal(events.filter(event=>event.kind==="finalize-start").length,2);
+          } else {
+            assert.equal(events.filter(event=>event.kind==="finalize-start").length,2);
+            assert.equal(events.filter(event=>event.kind==="check").length,scenario==="storage-full"?0:1);
+          }
           await page.getByTestId("source-editor-create-version").click();
           await expect.poll(()=>page.evaluate(()=>window.workspaceWrites.length)).toBe(1);
           const saved=await page.evaluate(()=>window.workspaceWrites[0].payload.contentMarkdown);
@@ -3251,10 +3265,13 @@ try {
     await cdp.detach();
   }
   assert.deepEqual(errors, []);
-  // Every console error must match one deliberately injected 500, including
+  // Every console error must match one deliberately injected response, including
   // its exact local request URL and multiplicity. Do not suppress other
   // transport, renderer or application errors from the original scenarios.
-  assert.equal(injectedHttpErrors.length, 3);
+  assert.equal(injectedHttpErrors.length, 9);
+  for (const code of [500,503,507]) {
+    assert.equal(injectedHttpErrors.filter(e=>e.text.includes(`status of ${code} (`)).length,3);
+  }
   assert.deepEqual(consoleErrors, injectedHttpErrors);
   writeFileSync(resultPath, JSON.stringify({
     date, startedAt, status: "passed",

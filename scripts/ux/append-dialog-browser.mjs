@@ -26,14 +26,22 @@ writeFileSync(join(out,"mermaid-layout.ts"),`export const requestDiagram=(code,t
 const mermaidSource=process.env.MERMAID_BASELINE_SHA?join(out,"mermaid-reader.tsx"):join(web,"features/conversations/mermaid-reader.tsx");
 if(process.env.MERMAID_BASELINE_SHA)writeFileSync(mermaidSource,execFileSync("git",["show",`${process.env.MERMAID_BASELINE_SHA}:apps/web/features/conversations/mermaid-reader.tsx`],{cwd:repo}));
 writeFileSync(join(out,"api.ts"),`
+import {ApiRequestError,uploadWriteIssue} from ${modulePath("lib/api.ts")};
+export {ApiRequestError,uploadWriteIssue};
 const call=(op,args={})=>window.mockApi(op,args);
-export class ApiRequestError extends Error{constructor(){super("private synthetic failure");this.status=503;}}
 export const getConversations=(q)=>call("list",q),getConversation=id=>call("target",{id});
 export const getAdaptiveUploadReceipt=key=>call("receipt",{key}),getTask=id=>call("task",{id});
 export const readConversationExportRequest=(source,key)=>call("exportReceipt",{source,key});
 export const submitConversationExport=(source,options,key)=>call("export",{source,options,key});
 export const appendImportApi={
-stage:(target,files,key)=>call("stage",{target,files:files.map(f=>f.name),key}),
+stage:async(target,files,key)=>{
+ const result=await call("stage",{target,files:files.map(f=>f.name),key});
+ if(window.scenario==="lost-after-write"){
+  window.scenario="normal";
+  throw new ApiRequestError("Synthetic incomplete write",503,"/api/conversations/"+target+"/append-imports","UPLOAD_WRITE_INCOMPLETE");
+ }
+ return result;
+},
 fromConversation:(target,source,key)=>call("from",{target,source,key}),
 status:id=>call("status",{id}),
 choices:async(id,edition,volume,page)=>{
@@ -41,7 +49,7 @@ choices:async(id,edition,volume,page)=>{
  if(window.scenario==="fail-first-page"){
   window.scenario="normal";
   await new Promise(resolve=>{window.releaseChoices=resolve;});
-  throw new ApiRequestError();
+  throw new ApiRequestError("private synthetic failure",503,"/api/append-imports/"+id+"/choices");
  }
  return result;
 },
@@ -183,6 +191,26 @@ try{
     &&!document.activeElement.closest("[data-dialog-backdrop]")),"Focus escaped the append controls");
   await expect(radios.first()).toBeVisible();
   return {page,dialog,radios,button,calls,focusInside,preview:button("预览追加内容"),append:button("追加 80 条消息")};
+ }
+
+ // A late write error may hide an accepted upload. Check the same receipt
+ // before considering another upload or asking for permission to append.
+ {
+  const {page,dialog,button,append}=await recoveryPage();
+  await button("上传文件").click();
+  await page.evaluate(()=>{window.scenario="lost-after-write";});
+  const input=dialog.locator('input[type="file"]');
+  await input.setInputFiles({name:"retry.context.zip",mimeType:"application/zip",buffer:Buffer.from("synthetic")});
+  await button("解析并选择内容").click();
+  await expect(dialog.getByRole("alert")).toContainText("服务器未能写完文件");
+  await expect(input).toBeDisabled();
+  await button("核对并重试").click();
+  await expect(append).toBeEnabled();
+  const attempts=await page.evaluate(()=>window.calls.filter(c=>["stage","receipt","confirm"].includes(c.op)));
+  assert.deepEqual(attempts.map(c=>c.op),["stage","receipt"]);
+  assert.ok(attempts[0].args.key);
+  assert.equal(attempts[0].args.key,attempts[1].args.key);
+  await page.close();
  }
 
  // A reload must never turn an edited selection into consent to append everything.
