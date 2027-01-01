@@ -18,6 +18,8 @@ module.exports=s=>ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.
 writeFileSync(join(out, "adapters.tsx"), `
 import React from "react";
 import {sendUpload} from ${modulePath("lib/upload-transport.ts")};
+import {ApiRequestError,uploadWriteIssue} from ${modulePath("lib/api.ts")};
+export {ApiRequestError,uploadWriteIssue};
 export const usePreferences=()=>({resolvedLocale:window.gateLocale,readerWidthMode:"standard",sectionTocMode:"visible"});
 export const authenticationGeneration=()=>window.authGeneration??1;
 export const useInteractionDialog=()=>({confirm:async()=>false});
@@ -29,10 +31,9 @@ export const useRouter=()=>({push:path=>window.navigationAttempt=path});
 export const readAccountCapabilities=async()=>({allow_user_import:true,maximum_import_size_mb:location.search.includes("unlimited")?0:500,maximum_import_total_mb:512,maximum_bundle_object_mb:256,maximum_bundle_entries:5000,maximum_bundle_expanded_mb:2048});
 export const getProjects=async()=>[];
 export const getUnfinishedImports=async()=>({items:[],has_more:false});
-export class ApiRequestError extends Error{constructor(message,status){super(message);this.name="ApiRequestError";this.status=status}}
 async function request(url,init={}){
  const response=await fetch(url,init);
- if(!response.ok)throw new ApiRequestError("Synthetic response",response.status);
+ if(!response.ok)throw new ApiRequestError("Synthetic response",response.status,url);
  return response.json();
 }
 export const getAdaptiveImportSession=(id,signal)=>request("/api/adaptive-import/sessions/"+id,{signal});
@@ -46,7 +47,7 @@ export const createAdaptiveImportSession=async(files,profile,project,options)=>{
  const body=new FormData();files.forEach(file=>body.append("files",file));
  if(profile)body.append("repair_profile_id",profile);if(project)body.append("target_project_id",project);
  const response=await sendUpload("/api/adaptive-import/sessions",body,{headers:{"Idempotency-Key":options.requestId},signal:options.signal,onProgress:options.onProgress});
- if(!response.ok)throw new ApiRequestError("Synthetic response",response.status);
+ if(!response.ok)throw new ApiRequestError("Synthetic response",response.status,"/api/adaptive-import/sessions");
  return response.json();
 };
 export const getAdaptiveUploadReceipt=key=>request("/api/adaptive-import/requests/"+key);
@@ -444,6 +445,26 @@ try {
       await expect(page.getByTestId("import-file-input")).toBeEnabled();
       await expect(page.getByTestId("import-file-input")).toBeFocused();
       assert.equal(initialPosts, 3); assert.equal(receiptReads, 3);
+      // A failed write needs a receipt check before retry, even after reopening.
+      const storageRoute = "https://source-repair.synthetic/api/adaptive-import/sessions";
+      let storagePosts = 0;
+      await page.route(storageRoute, route => {
+        assert.equal(route.request().method(), "POST");
+        storagePosts++;
+        return route.fulfill({status:507,json:{detail:{code:"IMPORT_STORAGE_FULL"}}});
+      });
+      await page.getByTestId("import-file-input").setInputFiles(selectedFiles(["storage-full.json"]));
+      await page.getByTestId("preview-import-button").click();
+      const fullAlert = page.getByTestId("import-upload-recovery").getByRole("alert");
+      await expect(fullAlert).toContainText(locale === "zh-CN" ? "服务器暂存空间不足" : "Server storage is full");
+      await page.getByRole("button", { name: "Toggle import", exact: true }).click();
+      await page.getByRole("button", { name: "Toggle import", exact: true }).click();
+      await expect(fullAlert).toBeVisible();
+      await expect(uploadCheck).toBeEnabled();
+      await expect(retryUpload).toHaveCount(0);
+      await expect(page.getByTestId("import-selected-files")).toContainText("storage-full.json");
+      assert.equal(storagePosts, 1);
+      await page.unroute(storageRoute);
       await page.unroute("https://source-repair.synthetic/**");
       let pastePosts = 0, pasteReads = 0;
       const pasteKeys = [], pasteBodies = [];
@@ -611,7 +632,7 @@ try {
       results.push({ width, locale, theme, state: theme === "light" ? "FAILED" : "PAUSED", writes: writes.length, reads, geometry,
         screenshot: filename, exclusionScreenshot, selectionScreenshot, selectionGeometry, selectedUploadCount: selectionWrites.length,
         unknownCommitRecovered:true,commitPosts,commitReads,uploadScreenshot,
-        initialPosts,receiptReads,initialReads,uploadIdentityRetained:true,unavailableLocalRelease:true,
+        initialPosts,receiptReads,initialReads,storagePosts,uploadIdentityRetained:true,unavailableLocalRelease:true,
         pastePosts,pasteReads,pasteScreenshot,pastedSourceRetained:true,
         canonicalPosts,canonicalRetries,canonicalReads,canonicalScreenshot,canonicalAttemptIsolated:true,
         archivePreviews,archivePosts,archiveReads,archiveGeometry,archiveScreenshot,
