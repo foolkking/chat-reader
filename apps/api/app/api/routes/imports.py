@@ -110,9 +110,8 @@ def preview_import(
         return _preview_indexed_sources(files, db, ownership_scope, limits)
 
 
-def _preview_indexed_sources(
-    files: list[UploadFile], db: Session, ownership_scope: OwnershipScope, limits: dict,
-) -> ImportPreviewResponse:
+def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_scope: OwnershipScope,
+                             limits: dict) -> ImportPreviewResponse:
     """Stage the sources in upload order; keep both companion files off the heap."""
     settings = get_settings()
     max_size_mb = limits["import_size_mb"]
