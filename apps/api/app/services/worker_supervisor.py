@@ -123,16 +123,33 @@ def _room_for_idle_child(*, running):
     return host is not None and host >= shared
 
 
+def _queue_checks():
+    from sqlalchemy import or_, select
+
+    now = datetime.now(timezone.utc)
+    models = (ImportRecord, BackgroundJob)
+    due = or_(*(select(m.id).where(m.status == "queued", eligible(m, now)).exists() for m in models))
+    active = or_(*(select(m.id).where(m.status.in_(("processing", "cancelling"))).exists() for m in models))
+    return due, active
+
+
 def _queue_state():
     """An unlocked hint only. Actual work must still pass the full locked claim."""
+    from sqlalchemy import select
+
+    with SessionLocal() as db:
+        bound_worker_transaction(db)
+        return db.execute(select(*_queue_checks())).one()
+
+
+def _still_idle():
+    """Only an empty snapshot can skip a poll. It can never authorize work."""
     from sqlalchemy import or_, select
 
     with SessionLocal() as db:
         bound_worker_transaction(db)
-        models = (ImportRecord, BackgroundJob)
-        due = or_(*(select(m.id).where(m.status == "queued", eligible(m)).exists() for m in models))
-        active = or_(*(select(m.id).where(m.status.in_(("processing", "cancelling"))).exists() for m in models))
-        return db.execute(select(due, active)).one()
+        unfinished = select(TaskExecutionControl.slot).where(TaskExecutionControl.finished_at.is_(None)).exists()
+        return db.scalar(select(or_(unfinished, *_queue_checks()))) is False
 
 
 def _standalone_backlog():
@@ -755,6 +772,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     last_execution_exit_at = None
     maintenance_pass = 0
     maintenance_handoff = False
+    empty_poll = False
     prepared = None
     template = None
     previous_offline = False
@@ -812,6 +830,18 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
             idle_poll_seconds = settings.import_worker_poll_seconds
             resource_failure = False
             try:
+                # Once fully idle with no child, a read-only check can rule
+                # out all work, including reconciliation. A positive result
+                # must still go through election, execution locks and claim.
+                # Never sleep with a connection, guard or workspace held here.
+                if (empty_poll and adaptive and execution_guard is None
+                        and prepared is None and template is None
+                        and not maintenance_handoff and previous_pause is None
+                        and time.monotonic() - last_maintenance < 30
+                        and getattr(reporter, "maintenance_allowed", False) is True and _still_idle()):
+                    shutdown.wait(idle_poll_seconds)
+                    continue
+                empty_poll = False
                 with execution_guard or nullcontext(), session_lease(engine, SUPERVISION_LOCK) as guard:
                     if guard is None:
                         retire_idle()
@@ -1067,7 +1097,10 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             # five seconds, without shortening outage/lease/
                             # unknown-state backoff or renewing it on empty reads.
                             idle_poll_seconds = min(idle_poll_seconds, 0.25)
+                        elif legacy_recovery_needed is False:
+                            empty_poll = True
             except (SQLAlchemyError, OSError, subprocess.TimeoutExpired) as exc:
+                empty_poll = False
                 # An unknown database/lease boundary must not retain an idle
                 # interpreter prepared under the previous healthy guard.
                 if template is not None:

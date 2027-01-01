@@ -4764,7 +4764,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "e6eb51ddc3235bd5f781d5f53f90d74b264641c64772f498b9f02b28c2ccd048",
+      "source_lf_sha256": "27b41b99dabba0876a38b53e3f3d2e1588516abb64b8295cca8cba18d4342ee9",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4829,7 +4829,14 @@
         "tests/test_worker_supervisor.py::test_standalone_lone_job_uses_prepared_child_without_template",
         "tests/test_worker_supervisor.py::test_standalone_backlog_includes_only_due_rows_across_both_queues",
         "tests/test_worker_supervisor.py::test_pressure_reasons_use_only_known_signals_and_back_off_on_exhaustion",
-        "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill"
+        "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill",
+        "tests/test_worker_supervisor.py::test_idle_probe_requires_both_slots_finished_and_no_due_or_active_rows",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[new]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[lost]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[error]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]"
       ],
       "added_nodeids": [
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
@@ -4859,9 +4866,16 @@
         "tests/test_worker_supervisor.py::test_standalone_lone_job_uses_prepared_child_without_template",
         "tests/test_worker_supervisor.py::test_standalone_backlog_includes_only_due_rows_across_both_queues",
         "tests/test_worker_supervisor.py::test_pressure_reasons_use_only_known_signals_and_back_off_on_exhaustion",
-        "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill"
+        "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill",
+        "tests/test_worker_supervisor.py::test_idle_probe_requires_both_slots_finished_and_no_due_or_active_rows",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[new]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[lost]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[error]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",

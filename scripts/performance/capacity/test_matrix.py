@@ -134,6 +134,24 @@ class Contracts(unittest.TestCase):
             with self.assertRaises(Reject):
                 run_matrix.require_heartbeat({"heartbeat_age_ms": age})
 
+    def test_idle_pair_counts_probes_without_skipping_heartbeat_or_reset_checks(self):
+        for after, age, expected in ((335, 30_000, 235), (99, 30_000, None), (335, 45_001, None)):
+            client = Mock()
+            client.run.stage.side_effect = lambda name: nullcontext()
+            client.sample_database.side_effect = [{"heartbeat_age_ms": 1000}] * 4 + [{"heartbeat_age_ms": age}]
+            with (patch("probe.database_client", return_value=(["isolated-psql"], {})) as db,
+                  patch("run_matrix.subprocess.check_output", side_effect=[b"100", str(after).encode()]),
+                  patch("run_matrix.time.sleep") as sleep):
+                if expected is None:
+                    with self.assertRaisesRegex(Reject, "idle_counters_reset" if after < 100 else "missing_compact_heartbeat"):
+                        run_matrix.measure_idle(client)
+                else:
+                    self.assertEqual(run_matrix.measure_idle(client), expected)
+            db.assert_called_once_with(client.run.work)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [8] + [14] * 5)
+            self.assertEqual(client.run.guard.call_count, 5)
+            self.assertEqual(client.sample_database.call_count, 5)
+
     def test_compact_writes_require_the_full_operation_or_five_actor_driver(self):
         import operations
         import peer_operations

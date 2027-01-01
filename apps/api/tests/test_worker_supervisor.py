@@ -845,3 +845,81 @@ def test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill(monkeypa
     assert memory.worker_pressure_snapshot() is None
     supervisor._observe_exit(None, 0, "primary", None)
     assert not observed
+
+
+def test_idle_probe_requires_both_slots_finished_and_no_due_or_active_rows(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(supervisor, "SessionLocal", sessionmaker(engine))
+    with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE task_execution_controls (slot text, finished_at datetime)")
+        for table in ("imports", "background_jobs"):
+            db.exec_driver_sql(f"CREATE TABLE {table} (id int, status text, next_run_at datetime)")
+            db.exec_driver_sql(f"INSERT INTO {table} VALUES (1, 'queued', '2999-01-01'), (2, 'committed', NULL)")
+    assert supervisor._still_idle()
+    for slot in (supervisor.SLOT, supervisor.SECONDARY):
+        with engine.begin() as db:
+            db.exec_driver_sql("INSERT INTO task_execution_controls VALUES (?, NULL)", (slot,))
+        assert not supervisor._still_idle()
+        with engine.begin() as db:
+            db.exec_driver_sql("UPDATE task_execution_controls SET finished_at = '2020-01-01'")
+        assert supervisor._still_idle()
+    for table in ("imports", "background_jobs"):
+        for state, when in (("processing", None), ("cancelling", None), ("queued", None), ("queued", "2000-01-01")):
+            with engine.begin() as db:
+                db.exec_driver_sql(f"INSERT INTO {table} VALUES (3, ?, ?)", (state, when))
+            assert not supervisor._still_idle()
+            with engine.begin() as db:
+                db.exec_driver_sql(f"DELETE FROM {table} WHERE id=3")
+            assert supervisor._still_idle()
+    engine.dispose()
+
+
+@pytest.mark.parametrize("change", ["new", "lost", "error", "empty", "maintenance", "heartbeat"])
+def test_idle_probe_never_grants_a_claim_or_delays_maintenance(monkeypatch, change):
+    loop, _ = _compact_loop(monkeypatch, stop_after_waits=4)
+    loop.reporter.maintenance_allowed = True
+    probes = []
+    spawn = supervisor.spawn
+
+    def wait(seconds):
+        assert seconds == 1
+        loop.wait(seconds)
+        if loop.wait_count == 1:
+            loop.clock += supervisor.HANDOFF_SECONDS
+        if loop.wait_count == 2:
+            if change == "maintenance":
+                loop.clock += 30
+            elif change == "heartbeat":
+                loop.reporter.maintenance_allowed = False
+
+    def probe():
+        assert not loop.held and any(event[0] == "close" for event in loop.events)
+        probes.append(loop.clock)
+        if change == "lost":
+            loop.guards.append(False)
+            return False
+        if change == "error":
+            raise SQLAlchemyError("unavailable")
+        if change == "new":
+            loop.jobs.append(("job", uuid.uuid4(), uuid.uuid4()))
+            return False
+        return True
+
+    def start(kind, *args):
+        return (loop.spawn if kind == "maintenance" else spawn)(kind, *args)
+
+    monkeypatch.setattr(supervisor, "spawn", start)
+    monkeypatch.setattr(supervisor, "_still_idle", probe)
+    loop.shutdown.wait = wait
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", True)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert not loop.held and loop.completed == int(change == "new")
+    assert len(probes) == {"empty": 2, "heartbeat": 0}.get(change, 1)
+    if change == "lost":
+        assert ("lease_enter", "guard", False) in loop.events
+    if change == "maintenance":
+        assert [e[1] for e in loop.events if e[0] == "spawn"] == ["maintenance"]
+    assert loop.events.count(("reconcile",)) == {"empty": 2, "heartbeat": 4}.get(change, 3)

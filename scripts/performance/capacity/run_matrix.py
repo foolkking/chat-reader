@@ -519,6 +519,10 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
+        if os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-pair-worker-idle-"):
+            check(os.environ.get("MATRIX_PAIRED") == "1" and tier == 512 and compact
+                  and operations and user_workload is not None, "invalid_idle_pair")
+            result["idle_transactions_including_probes"] = measure_idle(client)
         if catalog_recovery:
             check(variant == "candidate" and tier == 1024 and not compact and user_workload is None,
                   "invalid_catalog_profile")
@@ -586,6 +590,30 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
 def require_heartbeat(activity):
     age = activity["heartbeat_age_ms"]
     check(type(age) is int and 0 <= age <= 45_000, "missing_compact_heartbeat")
+
+
+def measure_idle(client):
+    """Let the startup handoff expire. Keep DB probes outside the service cgroup."""
+    from probe import database_client
+
+    run = client.run
+    cmd, env = database_client(run.work)
+    query = "SELECT xact_commit+xact_rollback FROM pg_stat_database WHERE datname=current_database()"
+
+    def transactions():
+        return int(subprocess.check_output([*cmd, "-c", query], env=env, timeout=8))
+
+    with run.stage("idle_startup"):
+        time.sleep(8)
+    with run.stage("no_clients"):
+        before = transactions()
+        for _ in range(5):
+            time.sleep(14)
+            run.guard()
+            require_heartbeat(client.sample_database())
+        delta = transactions() - before
+        check(delta >= 0, "idle_counters_reset")
+        return delta
 
 
 def compare(first, second):
