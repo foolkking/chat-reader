@@ -537,7 +537,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
-        if os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-pair-worker-idle-"):
+        if os.environ.get("GITHUB_REF", "").startswith(("refs/heads/codex/core-burst-512-pair-worker-idle-", "refs/heads/codex/core-burst-512-pair-cold-")):
             check(os.environ.get("MATRIX_PAIRED") == "1" and tier == 512 and compact
                   and operations and user_workload is not None, "invalid_idle_pair")
             result["idle_transactions_including_probes"] = measure_idle(client)

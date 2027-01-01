@@ -6,6 +6,8 @@ import threading
 
 # A guarded disk-backed parser may spend up to 8 MiB on its own measured
 # anonymous growth. The other 16 MiB must remain available at every check.
+# Scheduling hint for the combined API only. Never an admission decision.
+preparing_template = threading.Event()
 COMPACT_FLOOR = 16 << 20
 COMPACT_RESERVE = COMPACT_FLOOR + (8 << 20)
 _preview_turn = ContextVar("compact_preview_turn", default=None)

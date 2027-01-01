@@ -10,7 +10,7 @@ from anyio.lowlevel import RunVar
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from app.core.compact import current_workspace
+from app.core.compact import current_workspace, preparing_template
 from app.core.database import engine
 from app.core.memory import effective_total_memory_bytes
 from app.core.observability import login_metrics, login_timer
@@ -148,6 +148,7 @@ def _limits():
         extra = int(size == 5 and capacity is not None and capacity >= 1024**3)
         limits = {
             "lookup": CapacityLimiter(size),
+            "starting_lookup": CapacityLimiter(1),
             "request": CapacityLimiter(size),
             "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
@@ -162,7 +163,14 @@ async def short_query(function, *args):
     """An authentication or policy lookup returns its connection before exit."""
     if engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
-    async with _limits()["lookup"]:
+    limits = _limits()
+    async with limits["lookup"]:
+        # While a fresh interpreter loads the model graph, avoid sending
+        # five simultaneous short requests to the same single CPU. No session
+        # exists yet. At most the current borrowers can queue on this limiter.
+        if preparing_template.is_set() and limits["lookup"].total_tokens == 5:
+            async with limits["starting_lookup"]:
+                return await run_in_threadpool(function, *args)
         return await run_in_threadpool(function, *args)
 
 
