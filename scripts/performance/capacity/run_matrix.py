@@ -17,9 +17,9 @@ import time
 import traceback
 from pathlib import Path
 
-from fixture import SHA, LENGTH, verify
+from fixture import verify
 from monitor import Run, classify, now, MIB, FLOOR
-from probe import Probe
+from probe import Probe, SHA, LENGTH
 from source_inputs import BASELINE, fingerprint, check_identity
 from truth import check, Reject
 
@@ -73,8 +73,26 @@ def check_host():
     return where
 
 
-def guard_space(storage):
+# Historical archive peaks are incremental after the build. Keep the independent live floor.
+ARCHIVE_PEAKS = {'combined': 18166943744, 'count': 9576288256, 'file': 12961959936}
+ARCHIVE_BUILD_DELTA = 3827367936
+
+
+def guard_space(storage, *, result=None, phase=None):
     free = {k: shutil.disk_usage(v).free for k, v in storage.items()}
+    profile = os.environ.get('READER_EXTRA')
+    if profile in ARCHIVE_PEAKS:
+        check(set(free) == {'runner', 'docker'} and result is not None
+              and phase in ('before_build', 'after_build'), 'preflight')
+        peak = ARCHIVE_PEAKS[profile]
+        reserve = ARCHIVE_BUILD_DELTA if phase == 'before_build' else 0
+        required = max(PRIOR_UPLOAD_PEAK, peak, 2 * LENGTH) + FLOOR + reserve
+        passed = min(free.values()) > required
+        result.setdefault('disk_preflight', {})[phase] = dict(
+            prior_peak=PRIOR_UPLOAD_PEAK, observed_peak=peak, build_reserve=reserve,
+            floor=FLOOR, required=required, free=free, passed=passed,
+        )
+        check(passed, 'insufficient_disk')
     check(min(free.values()) > PRIOR_UPLOAD_PEAK + FLOOR, "insufficient_disk")
     return free
 
@@ -496,14 +514,14 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             require_compact_archive(variant, tier, user_workload, operations)
         elif compact:
             require_compact_profile(tier, user_workload, operations)
-        result["initial_free"] = guard_space(storage)
+        result["initial_free"] = guard_space(storage, result=result, phase="before_build")
         for name in ("wire", "data"):
             (work / name).mkdir()
         check(len(os.fsencode(work / "wire" / "db" / ".s.PGSQL.5432")) < 104, "socket_length")
         result["stage"] = "build"
         image = build(src, work, out, variant, revision, expected, token, result)
         result.update(image=image, build_end=now(), stage="create")
-        result["free_after_build"] = guard_space(storage)
+        result["free_after_build"] = guard_space(storage, result=result, phase="after_build")
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
         if measure_sql:

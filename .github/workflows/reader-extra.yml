@@ -1,0 +1,51 @@
+name: Additional Reader capacity experiment
+on:
+  push:
+    branches: [codex/reader-archives-8756c87d2913]
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        profile: [combined, count, file]
+        mib: [512, 1024]
+    env:
+      READER_EXTRA: ${{ matrix.profile }}
+      TIER: ${{ matrix.mib }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Pin the application and run the additional synthetic workload
+        env:
+          MATRIX_HOST_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_HOST_CLASS" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8756c87d29138476875a47d285db9817e073f0b6
+          test "$GITHUB_REF" = refs/heads/codex/reader-archives-8756c87d2913
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git show -s --format=%P HEAD)" = 8756c87d29138476875a47d285db9817e073f0b6
+          git diff --exit-code HEAD^ HEAD -- apps packages tools deploy
+          printf '%s\n' .github/workflows/reader-extra.yml scripts/performance/capacity/exercise_scale.py scripts/performance/capacity/probe.py scripts/performance/capacity/run_matrix.py scripts/performance/capacity/scale_input.py scripts/performance/capacity/test_scale_driver.py | LC_ALL=C sort > "$RUNNER_TEMP/expected-archive-paths"
+          git diff --no-renames --name-only HEAD^ HEAD | LC_ALL=C sort | diff -u "$RUNNER_TEMP/expected-archive-paths" -
+          export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
+          cd scripts/performance/capacity
+          env -u READER_EXTRA python3 -B -m unittest -v test_matrix test_users test_operations test_formats
+          env -u READER_EXTRA python3 -B -m unittest -v test_scale_driver
+          python3 -B -u exercise_scale.py
+      - name: Retain every result including partial failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: extra-${{ matrix.profile }}-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/extra-${{ matrix.profile }}-${{ matrix.mib }}/
+          if-no-files-found: error
