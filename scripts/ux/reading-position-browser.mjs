@@ -20,10 +20,16 @@ import React from "react";import {createRoot} from "react-dom/client";
 import {ReadingPositionSyncStatus} from ${path("components/reading-position-sync-status.tsx")};
 import * as sync from ${path("lib/reading-position-sync.ts")};
 import {offlineDb,activateProtectedOfflineData} from ${path("lib/offline-db.ts")};
+import {offlineReaderDataSource} from ${path("lib/reader-data-source.ts")};
+import {readOfflineTurnWindow} from ${path("lib/offline-turn-window.ts")};
+import {loadCompleteTurnWindowWithAnchorFallback} from ${path("features/conversations/reader-navigation-state.ts")};
 import * as access from ${path("lib/offline-access.ts")};
 access.configureOfflineAccess(false);await activateProtectedOfflineData("synthetic-reading-owner");
 const id="synthetic-reading",point=block=>({message_id:"synthetic-message",block_index:block,scroll_offset:12,anchor_data:{ordinal:2}});
 window.gate={point,sync,db:offlineDb,
+ library:(id,anchor,count)=>loadCompleteTurnWindowWithAnchorFallback(offlineReaderDataSource,id,anchor,count),
+ turn:(id,anchor)=>offlineReaderDataSource.getReaderTurn(id,anchor),
+ snapshotWindow:hydrate=>readOfflineTurnWindow("offline-window","m15000",5,async()=>[],hydrate),
  read:()=>sync.readSyncedReadingPosition(id,true),observe:()=>sync.readSyncedReadingPosition(id,true,false,true),
  save:block=>sync.saveLocalReadingPosition(id,point(block)),
  flush:()=>sync.flushReadingPositionBatch(offlineDb,access.captureOfflineAccess()),
@@ -57,6 +63,92 @@ const html='<!doctype html><html><meta charset="utf-8"><meta name="viewport" con
 const {chromium,expect}=require("@playwright/test");
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM==="1"?"chromium":"chrome"});
 const results=[],errors=[];let current;
+async function verifyOfflineWindow(page){
+ const report=await page.evaluate(async()=>{
+  const {db,library}=window.gate;
+  const conversation_id="offline-window",total=30000;
+  await db.conversations.put({id:conversation_id,message_count:total,offline_generation:"initial"});
+  for(let first=0;first<total;first+=250){
+   const messages=Array.from({length:250},(_,n)=>{
+    const i=first+n;
+    return {id:`m${i}`,conversation_id,order_key:String(i).padStart(6,"0"),role:i%2?"assistant":"user",
+     current_version:{id:`v${i}`,display_text:"Text".repeat(512)}};
+   });
+   await db.messages.bulkPut(messages);
+   await db.blocks.bulkPut(messages.map(m=>({key:m.id+":0",message_id:m.id,conversation_id,block_index:0,plain_text:m.id})));
+  }
+  const samples=[];
+  const getAll=IDBIndex.prototype.getAll,get=IDBObjectStore.prototype.get,getKeys=IDBIndex.prototype.getAllKeys;
+  try{
+   for(const anchor of ["m15000","m0","m29999","m15000"]){
+    let reads=0,rows=0,largest=0,keyReads=0;
+    IDBIndex.prototype.getAllKeys=function(...args){
+     if(this.objectStore.name==="messages")keyReads++;
+     return Reflect.apply(getKeys,this,args);
+    };
+    IDBObjectStore.prototype.get=function(...args){
+     if(this.name==="messages"){rows++;largest=Math.max(largest,1);}
+     return Reflect.apply(get,this,args);
+    };
+    IDBIndex.prototype.getAll=function(...args){
+     const request=Reflect.apply(getAll,this,args);
+     if(this.objectStore.name==="messages"){
+      reads++;
+      request.addEventListener("success",()=>{rows+=request.result.length;largest=Math.max(largest,request.result.length);});
+     }
+     return request;
+    };
+    const start=performance.now(),result=await library(conversation_id,anchor,5);
+    const verified=result.items.every((m,n)=>m.id===`m${result.offset+n}`&&m.current_version.id===`v${result.offset+n}`
+     &&m.current_version.display_text.length===2048&&m.render_blocks[0].plain_text===m.id&&m.ordinal===result.offset+n+1);
+    samples.push({ms:Math.round(performance.now()-start),reads,keyReads,rows,largest,verified,total:result.total,start:result.offset,length:result.items.length});
+   }
+  }finally{IDBIndex.prototype.getAll=getAll;IDBIndex.prototype.getAllKeys=getKeys;IDBObjectStore.prototype.get=get;}
+  return samples;
+ });
+ console.log("Offline window",JSON.stringify(report));
+ assert.deepEqual(report.map(s=>s.start),[14998,0,29990,14998]);
+ for(const sample of report){
+  assert.equal(sample.total,30000);assert.equal(sample.length,10);assert.ok(sample.verified);
+  assert.ok(sample.rows<=30000,"A window should not read the conversation again for each neighbouring turn");
+  assert.ok(sample.largest<30000,"A window should not materialize every message body at once");
+  assert.equal(sample.keyReads,1);assert.ok(sample.rows>=10&&sample.rows<=33);
+ }
+ const boundaries=await page.evaluate(async()=>{
+  const {db,library,turn}=window.gate;
+  const run=async(id,roles,anchors)=>{
+   const messages=roles.map((spec,i)=>({id:`${id}:${i}`,conversation_id:id,order_key:String(i).padStart(6,"0"),
+    role:spec[0],turn_index:spec[1],standalone_answer:spec[2]}));
+   await db.conversations.put({id:String(id),message_count:roles.length});
+   await db.messages.bulkPut(messages.toReversed());
+   await db.blocks.bulkPut(messages.map(m=>({key:m.id+":0",message_id:m.id,conversation_id:id,block_index:0,plain_text:m.id})));
+   const results=[];
+   for(const i of anchors){
+    const page=await turn(String(id),messages[i]?.id);
+    results.push([page.start_offset,page.end_offset,page.previous_anchor_message_id,page.next_anchor_message_id,
+     page.items.every((m,n)=>m.id===messages[page.start_offset+n].id&&m.render_blocks[0].plain_text===m.id)]);
+   }
+   return results;
+  };
+  const empty=await run("empty",[],[0]);
+  const mixed=await run("mixed",[["system"],["human"],["assistant"],["assistant",null,true],["tool"],["prompt"],["assistant"]],[2,3,4,5]);
+  const legacy=await run(42,[["assistant",1],["tool",1],["assistant",2],["system"],["assistant"]],[1,3]);
+  const unnumbered=await run("row",[["assistant"],["tool"],["assistant"]],[1]);
+  const long=await run("long",Array.from({length:540},(_,n)=>[n%270===0?"USER":"assistant"]),[130,370]);
+  const fallback=await library("mixed","deleted",3);
+  return {empty,mixed,legacy,unnumbered,long,fallback:fallback.items[0].id};
+ });
+ assert.deepEqual(boundaries,{
+  empty:[[0,0,null,null,true]],
+  mixed:[[1,3,"mixed:0","mixed:3",true],[3,4,"mixed:1","mixed:4",true],[4,5,"mixed:3","mixed:5",true],[5,7,"mixed:4",null,true]],
+  legacy:[[0,2,null,"42:2",true],[3,4,"42:2","42:4",true]],unnumbered:[[1,2,"row:0","row:2",true]],
+  long:[[0,270,null,"long:270",true],[270,540,"long:0",null,true]],fallback:"mixed:0",
+ });
+ await assert.rejects(page.evaluate(()=>window.gate.snapshotWindow(async blocks=>{
+  await window.gate.db.conversations.update("offline-window",{offline_generation:"changed"});
+  return blocks;
+ })),/Offline copy changed/);
+}
 try {
  for(const width of [375,800,1440])for(const locale of ["zh-CN","en-US"])for(const theme of ["light","dark"]){
   let remote={id:"synthetic-position",conversation_id:"synthetic-reading",message_id:"synthetic-message",block_index:2,scroll_offset:12,
@@ -87,6 +179,7 @@ try {
   };
   try{
    const a=await open(),b=await open();current=a;
+   if(!results.length)await verifyOfflineWindow(a);
    await a.locator("#body").evaluate(node=>node.scrollTop=210);
    const bodyBefore=await a.locator("#body").boundingBox();
    await b.evaluate(async()=>{await window.gate.save(20);await window.gate.flush();});

@@ -48,7 +48,7 @@ function fixture({ realApi = false, hungLocator = false } = {}) {
   }
   const mocks = { "./api": api, "./request-deadline": deadline.exports,
     "./offline-access": { authenticationGeneration: () => generation },
-    "./reading-position-sync": {}, "./offline-db": {}, "./offline-search": {},
+    "./reading-position-sync": {}, "./offline-db": {}, "./offline-search": {}, "./offline-turn-window": {},
     "../features/conversations/thinking-summary": {}, "./search-text-matches": {} };
   const module = { exports: {} };
   new Function("require", "exports", compile("lib/reader-data-source.ts"))(name => {

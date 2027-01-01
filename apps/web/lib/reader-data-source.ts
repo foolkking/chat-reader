@@ -9,6 +9,8 @@ import {
   recordRecentConversation,
   searchConversations,
 } from "./api";
+import { readOfflineTurnWindow } from "./offline-turn-window";
+import type { CompleteTurnWindow } from "../features/conversations/reader-window";
 import { readSyncedReadingPosition, saveLocalReadingPosition } from "./reading-position-sync";
 import { getOfflineAttachment, offlineDb, type OfflineMessageRecord, type OfflineSearchDocument } from "./offline-db";
 import { assertOfflineAccess, authenticationGeneration, captureOfflineAccess } from "./offline-access";
@@ -127,6 +129,7 @@ export interface ReaderDataSource {
   getConversation(conversationId: string): Promise<ConversationDetail>;
   getMessageWindow(conversationId: string, options?: MessageWindowOptions): Promise<MessageWindowResponse>;
   getReaderTurn(conversationId: string, anchorMessageId?: string): Promise<ReaderTurnResponse>;
+  getReaderWindow?(conversationId: string, anchorMessageId?: string, turnCount?: number): Promise<CompleteTurnWindow>;
   getDialogueIndex(conversationId: string, options?: { offset?: number; limit?: number; anchorMessageId?: string; signal?: AbortSignal }): Promise<DialogueIndexResponse>;
   getMessageBlocks(messageId: string, options?: { start?: number; limit?: number }): Promise<RenderBlockRead[]>;
   getToc(conversationId: string, options?: TocOptions): Promise<TocResponse>;
@@ -211,32 +214,11 @@ export const offlineReaderDataSource: ReaderDataSource = {
     return { items: page, limit, offset, total: all.length, has_previous: offset > 0, has_more: offset + page.length < all.length };
   },
   async getReaderTurn(conversationId, anchorMessageId) {
-    const all = await getOfflineConversationMessages(conversationId);
-    if (all.length === 0) {
-      return { conversation_id: conversationId, turn_key: "empty", start_offset: 0, end_offset: 0, total_messages: 0, items: [], previous_anchor_message_id: null, next_anchor_message_id: null };
-    }
-    const ranges = readerTurnRanges(all);
-    const anchorIndex = anchorMessageId ? all.findIndex((message) => message.id === anchorMessageId) : 0;
-    if (anchorIndex < 0) throw new Error("Anchor message not found.");
-    const rangeIndex = ranges.findIndex((range) => range.start <= anchorIndex && anchorIndex < range.end);
-    const range = ranges[rangeIndex];
-    const items = await Promise.all(all.slice(range.start, range.end).map(async (message, index) => ({
-      ...message,
-      ordinal: range.start + index + 1,
-      render_blocks: await getOfflineMessageBlocks(message.id),
-      content_preview: null,
-      content_truncated: false,
-    })));
-    return {
-      conversation_id: conversationId,
-      turn_key: `turn-${rangeIndex}`,
-      start_offset: range.start,
-      end_offset: range.end,
-      total_messages: all.length,
-      items,
-      previous_anchor_message_id: rangeIndex > 0 ? all[ranges[rangeIndex - 1].start].id : null,
-      next_anchor_message_id: rangeIndex + 1 < ranges.length ? all[ranges[rangeIndex + 1].start].id : null,
-    };
+    const page = await readOfflineTurnWindow(conversationId, anchorMessageId, 1, getOfflineMessageBlocks, hydrateOfflineBlockAttachments);
+    return page.turns[0];
+  },
+  getReaderWindow(conversationId, anchorMessageId, turnCount) {
+    return readOfflineTurnWindow(conversationId, anchorMessageId, turnCount, getOfflineMessageBlocks, hydrateOfflineBlockAttachments);
   },
   async getDialogueIndex(conversationId, options = {}) {
     const all = await getOfflineConversationMessages(conversationId);
@@ -435,10 +417,8 @@ async function getOfflineConversationMessages(conversationId: string): Promise<O
   const id = String(conversationId);
   const indexed = await offlineDb.messages.where("conversation_id").equals(id).sortBy("order_key");
   if (indexed.length > 0) return indexed;
-  const fallback = (await offlineDb.messages.toArray())
-    .filter((message) => String(message.conversation_id) === id)
-    .sort((left, right) => left.order_key.localeCompare(right.order_key));
-  return fallback;
+  const fallback = await offlineDb.messages.filter((message) => String(message.conversation_id) === id).toArray();
+  return fallback.sort((left, right) => left.order_key.localeCompare(right.order_key));
 }
 
 async function getOfflineMessageBlocks(messageId: string, includeAttachments = true): Promise<RenderBlockRead[]> {
@@ -446,9 +426,7 @@ async function getOfflineMessageBlocks(messageId: string, includeAttachments = t
   const indexed = await offlineDb.blocks.where("message_id").equals(id).sortBy("block_index");
   const blocks = indexed.length > 0
     ? indexed
-    : (await offlineDb.blocks.toArray())
-    .filter((block) => String(block.message_id) === id)
-    .sort((left, right) => left.block_index - right.block_index);
+    : await offlineDb.blocks.filter((block) => String(block.message_id) === id).sortBy("block_index");
   // Search and locator projection only need canonical text and coordinates.
   // Do not read media blobs or retain object URLs for these metadata paths.
   return includeAttachments ? hydrateOfflineBlockAttachments(blocks) : blocks;
@@ -712,38 +690,6 @@ function emptyDialogueIndex(conversationId: string): DialogueIndexResponse {
 
 function emptyToc(conversationId: string): TocResponse {
   return { conversation_id: conversationId, items: [], limit: 0, offset: 0, total: 0, has_more: false };
-}
-
-function readerTurnRanges(messages: MessageWindowResponse["items"]): Array<{ start: number; end: number }> {
-  const userRoles = new Set(["user", "prompt", "human"]);
-  const ranges: Array<{ start: number; end: number }> = [];
-  if (messages.some((message) => userRoles.has(message.role.toLowerCase()))) {
-    let start = 0;
-    messages.forEach((message, index) => {
-      if (index > 0 && (userRoles.has(message.role.toLowerCase()) || message.standalone_answer || messages[index-1].standalone_answer)) {
-        ranges.push({ start, end: index });
-        start = index;
-      }
-    });
-    ranges.push({ start, end: messages.length });
-    return ranges;
-  }
-  if (messages.some((message) => message.turn_index !== null && message.turn_index !== undefined)) {
-    let start = 0;
-    let previous: number | string | null = messages[0].turn_index ?? "synthetic-0";
-    messages.slice(1).forEach((message, relativeIndex) => {
-      const index = relativeIndex + 1;
-      const current = message.turn_index ?? `synthetic-${index}`;
-      if (current !== previous || message.standalone_answer || messages[index-1].standalone_answer) {
-        ranges.push({ start, end: index });
-        start = index;
-      }
-      previous = current;
-    });
-    ranges.push({ start, end: messages.length });
-    return ranges;
-  }
-  return messages.map((_, index) => ({ start: index, end: index + 1 }));
 }
 
 function metadataNumber(metadata: Record<string, unknown>, key: string): number | null {

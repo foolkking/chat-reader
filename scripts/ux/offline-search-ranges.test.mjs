@@ -43,7 +43,7 @@ async function search(documents, blocks = [block], indexedBlocks = blocks, {
     messages: { get: async id => byMessage?.has(id) ? { ...message, id } : id === message.id ? storedMessage : null },
     blocks: {
       where: () => ({ equals: id => ({ sortBy: async () => byMessage?.get(id) ?? indexedBlocks }) }),
-      toArray: async () => blocks,
+      filter: match => ({ sortBy: async key => blocks.filter(match).sort((a,b) => a[key]-b[key]) }),
     },
   };
   new Function("exports", "searchOfflinePage", "captureOfflineSearchIndex", "offlineDb", "findSearchTextMatches", "captureOfflineAccess", "assertOfflineAccess", "hydrateOfflineBlockAttachments", compiled)(

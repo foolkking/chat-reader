@@ -9,6 +9,11 @@ async function loadCompleteTurnWindow(
   targetTurnCount?: number,
   initialTurn?: Awaited<ReturnType<ReaderDataSource["getReaderTurn"]>>,
 ): Promise<CompleteTurnWindow> {
+  // Offline neighbours and the center must belong to one IndexedDB snapshot.
+  // A prior target lookup may predate replacement of the downloaded copy.
+  if (dataSource.getReaderWindow) {
+    return dataSource.getReaderWindow(conversationId, anchorMessageId, targetTurnCount);
+  }
   return loadTurnNeighborhood(
     (anchor) => dataSource.getReaderTurn(conversationId, anchor),
     anchorMessageId,
