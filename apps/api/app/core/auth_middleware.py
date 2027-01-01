@@ -44,6 +44,7 @@ class AuthenticationMiddleware:
             return await self.app(scope, receive, send)
         request = Request(scope, receive)
         ticket = await pace(request) if get_settings().auth_enabled else None
+        request.state.progress_ticket = ticket is not None
         result = await self._authorize(request, send)
         if isinstance(result, Response):
             if ticket is not None:
@@ -77,7 +78,7 @@ class AuthenticationMiddleware:
                     with SessionLocal() as db:
                         return authenticate_device(db, request.headers.get("authorization"), origin)
                 try:
-                    request.state.auth = await short_query(verify)
+                    request.state.auth = await short_query(verify, progress=request.state.progress_ticket)
                 except HTTPException as exc:
                     return _json_error(exc.status_code, exc.detail)
                 except SQLAlchemyError:
@@ -104,7 +105,7 @@ class AuthenticationMiddleware:
         try:
             authentication = await short_query(
                 _authenticate_request, token, settings,
-                not _passive_request(request),
+                not _passive_request(request), progress=request.state.progress_ticket,
             )
         except SQLAlchemyError:
             return _json_error(503, "Authentication service unavailable.")
@@ -112,7 +113,7 @@ class AuthenticationMiddleware:
         if authentication is None:
             response = _json_error(401, "Authentication required.")
             try:
-                reason = await short_query(_rejection_reason, token, settings)
+                reason = await short_query(_rejection_reason, token, settings, progress=request.state.progress_ticket)
             except SQLAlchemyError:
                 return _json_error(503, "Authentication service unavailable.")
             response.headers["X-Chat-Reader-Auth-Reason"] = reason

@@ -146,9 +146,12 @@ def _limits():
         # The default pool can still serve 5 lookups, 5 requests, 3 streams
         # and a password check with one connection left over.
         extra = int(size == 5 and capacity is not None and capacity >= 1024**3)
+        sliced = int(size == 5 and capacity == 1024**3)
         limits = {
-            "lookup": CapacityLimiter(size),
-            "request": CapacityLimiter(size),
+            "lookup": CapacityLimiter(size-sliced),
+            "request": CapacityLimiter(size-sliced),
+            "progress_auth": CapacityLimiter(1) if sliced else None,
+            "progress_read": CapacityLimiter(1) if sliced else None,
             "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
             "file": CapacityLimiter(streams),
@@ -158,11 +161,13 @@ def _limits():
     return limits
 
 
-async def short_query(function, *args):
+async def short_query(function, *args, progress=False):
     """An authentication or policy lookup returns its connection before exit."""
     if engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
-    async with _limits()["lookup"]:
+    limits = _limits()
+    selected = limits["progress_auth"] if progress else None
+    async with selected or limits["lookup"]:
         return await run_in_threadpool(function, *args)
 
 
@@ -230,6 +235,10 @@ async def request_slot(request: Request):
         yield
         return
     limits = _limits()
+    if getattr(request.state, "progress_ticket", False) and limits["progress_read"] is not None:
+        async with limits["progress_read"]:
+            yield
+        return
     workspace = current_workspace.get()
     if path == "/api/imports/preview" and request.method == "POST":
         from app.core.config import get_settings
