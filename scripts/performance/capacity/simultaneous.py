@@ -128,7 +128,17 @@ def exercise(admin, result, *, expanded=False):
         check(len({getattr(u, field) for u in users}) == target, "simultaneous.duplicate")
     check(len({u.client.session for u in users}) == target, "simultaneous.session")
     for i in range(len(roles)):
-        summary = _stage(run, users, result, f"round_{i}", lambda u: roles[(u.index + i) % len(roles)])
+        if i in (0,2,4) and hasattr(run,'collect_backup'):
+            from concurrent.futures import ThreadPoolExecutor
+            def capture():
+                time.sleep(3)
+                run.collect_backup('active')
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future=pool.submit(capture)
+                summary = _stage(run, users, result, f"round_{i}", lambda u: roles[(u.index + i) % len(roles)])
+                future.result()
+        else:
+            summary = _stage(run, users, result, f"round_{i}", lambda u: roles[(u.index + i) % len(roles)])
         for role in roles:
             check(summary["timings"][role.__name__]["n"] == target // len(roles), "simultaneous.role")
         result["completed_rounds"] += 1

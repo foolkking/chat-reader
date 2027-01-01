@@ -19,6 +19,8 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 COPY apps/api/requirements-runtime.lock apps/api/requirements-build.lock ./
 RUN pip install --require-hashes -r requirements-runtime.lock -r requirements-build.lock
+COPY backup/requirements.lock /tmp/capture.lock
+RUN pip install --require-hashes --no-deps -r /tmp/capture.lock
 COPY apps/api/ ./
 ARG BUILD_REVISION
 RUN python -B -m scripts.write_build_metadata "$BUILD_REVISION" && pip install --no-deps --no-build-isolation .
@@ -37,6 +39,8 @@ COPY --from=web --chown=chatreader:chatreader /src/apps/web/public /front/apps/w
 COPY --from=api --chown=chatreader:chatreader /app/ /app/
 COPY matrix.nginx.conf /etc/nginx/nginx.conf
 COPY boot.sh /lab/boot.sh
+COPY backup/ /lab/core_backup/
+COPY capture_window.py /lab/capture_window.py
 COPY preload.py /lab/preload.py
 ARG BUILD_REVISION
 ARG TREE_SHA256
