@@ -79,7 +79,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 83f9c9ac2ac1b6d65b1f483c2060bc86977b0f0c
+          ref: efcd83a511533f0f48b4d312d73c1866c09f34ff
           path: .burst-control
       - name: Measure the selected workload against the isolated stack
         env:
