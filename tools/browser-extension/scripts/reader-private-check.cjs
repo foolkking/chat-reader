@@ -113,6 +113,8 @@ async function stage(page, blocks) {
   const session = await browser.target().createCDPSession();
   const {id} = await session.send("Extensions.loadUnpacked", {path: build});
   const origin = `chrome-extension://${id}`;
+  const isWorker = t => t.type() === "service_worker" && t.url() === `${origin}/background.js`;
+  const originalWorker = await browser.waitForTarget(isWorker);
   const initial = await browser.newPage();
   await initial.goto(`${origin}/probe.html`);
   const allowed = () => new Promise(resolve => chrome.extension.isAllowedIncognitoAccess(resolve));
@@ -122,6 +124,9 @@ async function stage(page, blocks) {
   // Chrome reloads the extension and detaches its existing pages on opt-in.
   await initial.close();
   await enableInSettings(id);
+  const nextWorker = await browser.waitForTarget(t => t !== originalWorker && isWorker(t));
+  assert.equal(await (await nextWorker.worker()).evaluate(allowed), true);
+  report.checks.push("new-worker-authorized");
   const normal = await browser.newPage();
   await normal.goto(`${origin}/probe.html?regular`);
   assert.equal(await normal.evaluate(allowed), true);
