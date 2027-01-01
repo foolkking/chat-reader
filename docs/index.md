@@ -1,5 +1,7 @@
 # 文档导航
 
+- [最新版完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) · [插件大包与续签](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan) · [五人持续读写](execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan) · [备份与百人操作](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan) · [千人首查](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)
+
 - [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#qualification-jan) · [API 与迁移](execution/DEEP_OPTIMIZATION_2026-12-30.md#api-jan) · [接口清册](execution/DEEP_OPTIMIZATION_2026-12-30.md#case-jan) · [连续浏览器](execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan) · [更新回执](execution/DEEP_OPTIMIZATION_2026-12-30.md#update-resume) · [大包](execution/DEEP_OPTIMIZATION_2026-12-30.md#scale-jan) · [集中到达](execution/DEEP_OPTIMIZATION_2026-12-30.md#users-jan) · [千人分批](execution/DEEP_OPTIMIZATION_2026-12-30.md#cohorts-jan)
 
 - [阅读定位与请求入口](system/FRONTEND_ARCHITECTURE.md#reader-navigation) · [编辑、清理与队列拆分](execution/DEEP_OPTIMIZATION_2026-12-30.md#services-separated) · [选段 ZIP 和最终入库](execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire) · [三档同包资源与耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)

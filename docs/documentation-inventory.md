@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 更新 `f7189663` [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan)、[插件暂存和上传](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan)、[任务公平性](execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan)、[并发备份](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan)和[进度查询](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)。浏览器上传续签及队列规则见 `system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`，离线读取和选段复制见 `system/FRONTEND_ARCHITECTURE.md`。
+
 2027-01-01 更新[同提交测试](execution/DEEP_OPTIMIZATION_2026-12-30.md#ci-jan)、[界面和阅读](execution/DEEP_OPTIMIZATION_2026-12-30.md#focus-jan)、[用户数据与过期](execution/DEEP_OPTIMIZATION_2026-12-30.md#data-jan)、[连续操作](execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan)、[分片耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#qualification-jan)及[短查询对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#lookups-jan)。保留首错、轮换与同时负载的区别。
 
 2027-01-01 同步[阅读与 API](system/FRONTEND_ARCHITECTURE.md#reader-navigation)、[合并与复制](system/BACKEND_AND_API.md#merge-and-copy)、[队列与回执](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-queue)、[插件实际包读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire)及[容量配对](execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)。分开记录条件跳过、首次失败和复测。

@@ -1,5 +1,7 @@
 # Project State
 
+开发版 `f7189663` 的[完整 CI](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) 19 项通过。[插件大包、续签和桌面替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan)已核对。[256 MiB 五人持续操作](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan)在轻量布局完成，[百人并发备份](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan)有成功和超时记录，[千人同步首查](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)仍待优化。未发布、未部署。
+
 开发版 `efcd83a5` 的[完整 CI 与插件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#ci-jan)、[接口与额度](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#data-jan)和[登录至离线再开](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan)已核验。[扩展大包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#scale-jan)与[千人轮换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#cohorts-jan)单列。千人同步混合写入、生产切换仍待验，未发布。
 
 开发版[阅读定位与 API 入口](docs/system/FRONTEND_ARCHITECTURE.md#reader-navigation)、[合并和复制](docs/system/BACKEND_AND_API.md#merge-and-copy)、[队列和回执](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-queue)已分离。隔离环境完成[插件选段到入库](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire)与[三档 4.3 GB 同包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)。1 GiB 同机全程缩短 37%，定位和保存位置变慢。持续并发与生产仍待验。
