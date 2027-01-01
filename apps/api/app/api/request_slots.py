@@ -169,10 +169,12 @@ async def short_query(function, *args):
 class _PreviewRequests:
     """One HTTP slot for a burst of exclusive previews, with no shared DB session."""
 
-    def __init__(self, *, small_stack=False):
+    def __init__(self, *, small_stack=False, pace_lookups=False):
         self.pending = 0
         self.reserved = False
         self.small_stack = small_stack
+        self.pace_lookups = pace_lookups
+        self.restore_lookups = None
         self.restore_size = None
 
     @asynccontextmanager
@@ -187,6 +189,11 @@ class _PreviewRequests:
         if self.pending == 2 and self.small_stack and requests.total_tokens == 5:
             self.restore_size = requests.total_tokens
             requests.total_tokens = 4
+        if self.pending == 2 and self.pace_lookups and self.restore_lookups is None:
+            lookup = limits["lookup"]
+            if lookup.total_tokens == 5:
+                self.restore_lookups = lookup.total_tokens
+                lookup.total_tokens = 1
         acquired = False
         try:
             try:
@@ -217,6 +224,9 @@ class _PreviewRequests:
             if not self.pending and self.restore_size is not None:
                 requests.total_tokens = self.restore_size
                 self.restore_size = None
+            if not self.pending and self.restore_lookups is not None:
+                limits["lookup"].total_tokens = self.restore_lookups
+                self.restore_lookups = None
 
 
 async def request_slot(request: Request):
@@ -252,7 +262,10 @@ async def request_slot(request: Request):
         previews = _previews.get()
         if previews is None:
             capacity = effective_total_memory_bytes()
-            previews = _PreviewRequests(small_stack=capacity is not None and 0 < capacity <= 512 << 20)
+            previews = _PreviewRequests(
+                small_stack=capacity is not None and 0 < capacity <= 512 << 20,
+                pace_lookups=capacity is not None and 256 << 20 < capacity <= 1024 << 20,
+            )
             _previews.set(previews)
         async with previews.admit(limits, settings.upload_queue_wait_seconds):
             yield
