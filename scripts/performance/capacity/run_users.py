@@ -22,8 +22,8 @@ from truth import Reject, check, fields, loads, one, uid
 
 TARGETS = {256: 5, 512: 100, 1024: 1000}
 ROUNDS = 3
-CONTROL_REVISION = "83f9c9ac2ac1b6d65b1f483c2060bc86977b0f0c"
-CONTROL_TREE = "315e2502757dd138b0c00490a16080215dd276cb8d3b0c580b46693166136e67"
+CONTROL_REVISION = "823bfa6541789a2e6a8093b5d7a7ee5361eea23b"
+CONTROL_TREE = "a8bf64b4efc5593d6b5a8badef11ae820007d1f0762682657ac891b83e7dc3ad"
 
 
 def distribution(samples):

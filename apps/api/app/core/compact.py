@@ -6,6 +6,9 @@ import threading
 
 # A guarded disk-backed parser may spend up to 8 MiB on its own measured
 # anonymous growth. The other 16 MiB must remain available at every check.
+# A bounded courtesy interval only for requests competing with cold start.
+# The API and supervisor share this module only on the combined launcher.
+cold_start_until = 0.0
 COMPACT_FLOOR = 16 << 20
 COMPACT_RESERVE = COMPACT_FLOOR + (8 << 20)
 _preview_turn = ContextVar("compact_preview_turn", default=None)

@@ -5,11 +5,12 @@ from contextvars import ContextVar
 import secrets
 import time
 
-from anyio import CapacityLimiter, fail_after
+from anyio import CapacityLimiter, fail_after, sleep
 from anyio.lowlevel import RunVar
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from app.core import compact
 from app.core.compact import current_workspace
 from app.core.database import engine
 from app.core.memory import effective_total_memory_bytes
@@ -158,11 +159,19 @@ def _limits():
     return limits
 
 
+async def _yield_during_cold_start(limiter):
+    if compact.cold_start_until and limiter.statistics().tasks_waiting:
+        stop = compact.cold_start_until
+        while stop and compact.cold_start_until == stop and (left := stop - time.monotonic()) > 0:
+            await sleep(min(0.04, left))
+
+
 async def short_query(function, *args):
     """An authentication or policy lookup returns its connection before exit."""
     if engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
     async with _limits()["lookup"]:
+        await _yield_during_cold_start(_limits()["lookup"])
         return await run_in_threadpool(function, *args)
 
 
@@ -291,4 +300,6 @@ async def request_slot(request: Request):
             yield
     else:
         async with limits["stream" if stream else "request"]:
+            if request.method == "POST" and not stream:
+                await _yield_during_cold_start(limits["request"])
             yield
