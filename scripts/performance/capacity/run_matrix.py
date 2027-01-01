@@ -225,6 +225,7 @@ def _scan_log(stream):
     tail = deque(maxlen=128)
     pressure = deque(maxlen=256)
     refusals = deque(maxlen=256)
+    lanes = deque(maxlen=4096)
     cycles = CycleMeasurements()
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
@@ -242,6 +243,8 @@ def _scan_log(stream):
             tail.append(line.decode("utf8", "replace") + " [incomplete]")
             break
         text = line.decode("utf8", "replace").rstrip("\r\n")
+        if re.fullmatch(r"lane_probe [012] [1-8] [0-9]{1,10}", text):
+            lanes.append(list(map(int, text.split()[1:])))
         cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
@@ -253,6 +256,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if lanes:
+        result["admission_trace"] = list(lanes)
     if cycles.outcomes:
         result["cycles"] = cycles.summary()
     if count:

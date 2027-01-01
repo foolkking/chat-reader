@@ -30,6 +30,14 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+def _trace_lane(label, start=None):
+    import os
+    from app.services.execution_control import exclusive_parser_execution, shared_parser_allowed
+    actor = 1 if shared_parser_allowed() else 2 if exclusive_parser_execution() else 0
+    dur = max(0, int((monotonic() - start) * 1000000)) if start is not None else 0
+    os.write(2, f"lane_probe {actor} {label} {dur}\n".encode())
+
+
 class UploadLimitError(ValueError):
     def __init__(self, code: str, message: str, *, status_code: int) -> None:
         super().__init__(message)
@@ -131,6 +139,7 @@ async def bounded_analysis_admission(sizes: Iterable[int]) -> AsyncIterator[None
     global _queued_heavy_requests
     with _queue_lock:
         if _queued_heavy_requests >= settings.upload_queue_max_size:
+            _trace_lane(7)
             raise UploadLimitError(
                 "UPLOAD_QUEUE_FULL",
                 "The server is processing other large uploads. Try again shortly.",
@@ -190,6 +199,7 @@ def bounded_analysis_admission_sync(
     global _queued_heavy_requests
     with _queue_lock:
         if _queued_heavy_requests >= settings.upload_queue_max_size:
+            _trace_lane(7)
             raise UploadLimitError(
                 "UPLOAD_QUEUE_FULL",
                 "The server is processing other large uploads. Try again shortly.",
@@ -200,6 +210,7 @@ def bounded_analysis_admission_sync(
     try:
         acquired = semaphore.acquire(timeout=settings.upload_queue_wait_seconds) if wait_for_slot else semaphore.acquire(blocking=False)
         if not acquired:
+            _trace_lane(8)
             raise UploadLimitError(
                 "UPLOAD_QUEUE_TIMEOUT" if wait_for_slot else "UPLOAD_QUEUE_FULL",
                 "The server is still processing another large upload. Try again shortly.",
@@ -238,8 +249,10 @@ def reserve_analysis_before_writes(db) -> None:
     """
     from app.services.execution_control import shared_parser_allowed
 
+    start = monotonic()
     shared = shared_parser_allowed()
     if try_analysis_lane(db, shared=shared):
+        _trace_lane(1, start)
         return
     # Keep the original 1.02 s contention budget. Let a just-finishing
     # transaction release cheaply, then join PostgreSQL's actual lock queue.
@@ -247,6 +260,7 @@ def reserve_analysis_before_writes(db) -> None:
     deadline = monotonic() + 1.02
     time.sleep(0.02)
     if try_analysis_lane(db, shared=shared):
+        _trace_lane(2, start)
         return
 
     from sqlalchemy.exc import DBAPIError
@@ -262,6 +276,7 @@ def reserve_analysis_before_writes(db) -> None:
             )))
             remaining = int((deadline - monotonic()) * 1000)
             if remaining <= 0:
+                _trace_lane(4, start)
                 raise _lane_busy()
             shorten = previous == 0 or previous > remaining
             set_timeout = text("SELECT set_config('lock_timeout', :value, true)")
@@ -272,8 +287,10 @@ def reserve_analysis_before_writes(db) -> None:
                 connection.execute(set_timeout, {"value": f"{previous}ms"})
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) == "55P03":
+            _trace_lane(5, start)
             raise _lane_busy() from exc
         raise
+    _trace_lane(3, start)
 
 
 def _lane_busy() -> UploadLimitError:
@@ -290,6 +307,7 @@ def _database_analysis_lane(db) -> Iterator[None]:
     from app.services.execution_control import shared_parser_allowed
 
     if not try_analysis_lane(db, shared=shared_parser_allowed()):
+        _trace_lane(6)
         raise _lane_busy()
     yield
 
@@ -314,6 +332,7 @@ def bounded_upload_staging_sync(files: Iterable[UploadFile]) -> Iterator[None]:
     global _queued_heavy_requests
     with _queue_lock:
         if _queued_heavy_requests >= settings.upload_queue_max_size:
+            _trace_lane(7)
             raise UploadLimitError(
                 "UPLOAD_QUEUE_FULL",
                 "The server is processing other large uploads. Try again shortly.",
