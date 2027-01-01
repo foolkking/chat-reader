@@ -284,7 +284,7 @@ def seed_recovery_backup(base):
     print(verified.decode("utf-8", errors="replace").strip(), flush=True)
 
 
-def setup(base, configuration=False, failed_web=False, configuration_case=""):
+def setup(base, configuration=False, failed_web=False, configuration_case="", *, program=False):
     # Positive marker, private engine, fresh roots and NO preexisting containers/volumes.
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine"
     assert (
@@ -398,7 +398,8 @@ def setup(base, configuration=False, failed_web=False, configuration_case=""):
         "/CN=updater-fixture",
         "-addext",
         "subjectAltName=DNS:localhost,DNS:api.github.com"
-        + (",DNS:reader-alias.test,DNS:reader-next.test" if configuration else ""),
+        + (",DNS:reader-alias.test" if configuration or program else "")
+        + (",DNS:reader-next.test" if configuration else ""),
         "-addext",
         "basicConstraints=critical,CA:TRUE",
         "-keyout",
@@ -410,6 +411,8 @@ def setup(base, configuration=False, failed_web=False, configuration_case=""):
     run("update-ca-certificates")
     with open("/etc/hosts", "a") as f:
         f.write("\n127.0.0.2 api.github.com\n")
+        if program:
+            f.write("127.0.0.1 reader-alias.test\n")
     ip = socket.gethostbyname(socket.gethostname())
     ng = LAB / "nginx.conf"
     api_upstream, web_upstream = "127.0.0.1:18000", "127.0.0.1:13000"
@@ -468,10 +471,10 @@ location / {{proxy_pass http://{web_upstream};proxy_set_header Host $http_host;}
             web_upstream,
             configuration_case,
         )
-    launch(base, configuration)
+    launch(base, configuration, program=program)
 
 
-def launch(base, configuration=False):
+def launch(base, configuration=False, *, program=False):
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine" and not (
         LAB / "instance.env"
     ).exists()
@@ -502,6 +505,7 @@ def launch(base, configuration=False):
     env.write_text(
         "".join(f"{name}={value}\n" for name, value in db_credentials.items())
         + f"AUTH_SESSION_SECRET={secrets.token_hex(32)}\nATTACHMENT_CURSOR_SECRET={secrets.token_hex(32)}\nADMIN_EMAIL=root@example.test\nADMIN_PASSWORD={password}\nPUBLIC_WEB_BASE_URL={ORIGIN}\nWEB_BIND_ADDRESS=127.0.0.1\nWEB_PORT=13000\nAPI_PORT=18000\n"
+        + (f"PUBLIC_WEB_ORIGIN_ALIASES=https://reader-alias.test:{PORT}\n" if program else "")
     )
     dump(LAB / "browser-login.json", {"email": "root@example.test", "password": password})
     compose = DIST / "docker-compose.production.yml"
@@ -710,6 +714,8 @@ if __name__ == "__main__":
         verify()
     elif sys.argv[1] == "setup":
         setup(sys.argv[2])
+    elif sys.argv[1] == "setup-program":
+        setup(sys.argv[2], program=True)
     elif sys.argv[1] == "setup-configuration":
         setup(
             sys.argv[2],

@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.request
 
+from program_origins import ProgramOrigins
+
 
 def module(alias, name):
     spec = importlib.util.spec_from_file_location(alias, Path(__file__).with_name(name))
@@ -196,6 +198,7 @@ def main():
     assert session_state == "/lab/program-root-session.json"
     n.root = n.browser(session_state)
     assert n.request(n.root, "/api/admin/updates")[0] == 200, "reused root browser session is not authorized"
+    origins = ProgramOrigins(m, n.browser, session_state)
     baseline = p.backups()
     no_delay = threading.Event()
     no_delay.set()
@@ -239,7 +242,9 @@ def main():
     )
     assert code == 201
     cid = created["conversation"]["id"]
+    origins.verify("API update")
     n.wait_job(submit("rollback"), {"succeeded"})
+    origins.verify("API rollback")
     assert n.request(n.root, "/api/conversations/" + cid)[0] == 200
     assert_messages(cid, "kept", "verified")
     if committed:
@@ -311,7 +316,9 @@ def main():
     prepare()
     n.wait_job(submit("apply"), {"succeeded"})
     assert n.state()["Current"]["version"] == "v1.1.0"
+    origins.verify("Web update")
     n.wait_job(submit("rollback"), {"succeeded"})
+    origins.verify("Web rollback")
     intact(baseline)
     p.verify("web")
     assert_messages(cid, "kept", "verified")

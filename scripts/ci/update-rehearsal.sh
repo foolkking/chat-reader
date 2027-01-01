@@ -42,7 +42,7 @@ docker cp "$work/updater" "$lab:/lab/updater"
 docker cp "$root/deploy/updater" "$lab:/lab/source/deploy/"
 for name in backup.sh backup_volume_reader.sh backup_stream.py verify_backup.sh preflight_release_space.sh; do docker cp "$root/deploy/$name" "$lab:/lab/source/deploy/$name"; done
 docker cp docker-compose.production.yml "$lab:/lab/source/docker-compose.production.yml"
-for file in update-lab.py update-configuration-lab.py rehearsal_process.py update-lab-negative.py update-program-lab.py program_fixture_paths.py update-program-negative.py pull-rehearsal-postgres.sh; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
+for file in update-lab.py update-configuration-lab.py rehearsal_process.py update-lab-negative.py update-program-lab.py program_fixture_paths.py program_origins.py update-program-negative.py pull-rehearsal-postgres.sh; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
 docker exec "$lab" sh /lab/source/scripts/ci/pull-rehearsal-postgres.sh
 docker exec -i "$lab" docker load < "$archive" >/dev/null
 if [[ ${3:-} == configuration-* ]]; then
@@ -50,7 +50,9 @@ if [[ ${3:-} == configuration-* ]]; then
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-configuration-lab.py verify "${3#configuration-}"
   exit 0
 fi
-docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
+setup=setup
+if [[ ${3:-} == program ]]; then setup=setup-program; fi
+docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py "$setup" "$sha"
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
 if [[ ${3:-} == program ]]; then
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-lab.py enroll 4352
