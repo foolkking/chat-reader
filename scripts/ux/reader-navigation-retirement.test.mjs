@@ -156,7 +156,7 @@ function fixture({ mode = "remote", items = [B] } = {}) {
       return handlers.mount ? handlers.mount(options) : { ok: true, targetId: options.targetId };
     },
     restoreScrollAnchor: async options => { calls.settles.push(options); return handlers.settle?.(options); },
-    captureScrollAnchor: () => null, resolveTextAnchorRange: () => null, firstVisibleRangeRect: () => null,
+    checkpointFitsWindow: () => true, captureScrollAnchor: () => null, resolveTextAnchorRange: () => null, firstVisibleRangeRect: () => null,
     resolveCanonicalSearchAnchor: searchTargetExports.resolveCanonicalSearchAnchor,
     reportReaderPerformance: (...args) => calls.reports.push(args),
   };
@@ -187,6 +187,20 @@ const observable = f => ({ writes: f.calls.writes.length, stages: f.calls.stages
   cache: f.calls.cache.length, mounts: f.calls.mounts.length, settles: f.calls.settles.length });
 
 for (const mode of ["remote", "offline"]) {
+  test(`${mode}: explicit message jumps clear the toolbar without moving saved or checkpoint offsets`, async () => {
+    const f = fixture({ mode, items: [A] });
+    try {
+      const jump = { messageId: A.id, source: "message-action" };
+      assert.equal((await f.current.navigate(jump)).ok, true);
+      assert.equal(f.calls.mounts.at(-1).keepBelowHeader, true);
+      for (const options of [{ restorePosition: true }, { checkpoint: { messageId: A.id, offset: -37 } }]) {
+        assert.equal((await f.current.navigate({ ...jump, alignmentOffset: -37 }, options)).ok, true);
+        assert.equal(f.calls.mounts.at(-1).offset, -37);
+        assert.equal(f.calls.mounts.at(-1).keepBelowHeader, false);
+      }
+    } finally { f.dispose(); }
+  });
+
   test(`${mode}: current exact navigation retains locators, timing budgets and lease cleanup`, async () => {
     const f = fixture({ mode });
     try {

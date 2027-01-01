@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fragmentReturnCases } from "./reader-fragment-browser-cases.mjs";
 import { annotationReadingCases } from "./annotation-reading-browser-cases.mjs";
+import { keyboardNavigationCases } from "./reader-keyboard-browser-cases.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."), web = join(root, "apps/web");
 const require = createRequire(join(web, "package.json"));
 const temp = resolve(process.env.RUNNER_TEMP ?? process.env.TEMP ?? "");
@@ -107,7 +108,11 @@ window.sharedFixture={conversation,index,toc};
 const source={mode:window.fixtureOffline?"offline":"remote",capabilities:{canonicalManagement:Boolean(window.fixtureCanonical),attachments:"read-only",share:Boolean(window.fixtureSharing),export:false},
  getConversation:async()=>conversation,getReaderTurn:async(_,anchor)=>window.fixtureRemoteRequests
    ?remoteReaderDataSource.getReaderTurn(id,anchor):turn(anchor),
- getDialogueIndex:async()=>index,getToc:async()=>toc,
+ getDialogueIndex:async(_,options)=>{
+   if(!window.fixturePaged)return index;
+   const limit=options?.limit??100, offset=options?.offset??Math.max(0,index.items.findIndex(item=>item.message_id===options?.anchorMessageId)-Math.floor(limit/2));
+   return {...index,offset,limit,items:index.items.slice(offset,offset+limit),has_previous:offset>0,has_more:offset+limit<count};
+ },getToc:async()=>toc,
  getMessageBlocks:async(id)=>messages.find(m=>m.id===id).render_blocks,
  getMessageWindow:async()=>({items:messages,limit:count,offset:0,total:count,has_previous:false,has_more:false}),
  getReadingPosition:async()=>({position:window.touchAnchor?{conversation_id:id,message_id:window.touchAnchor,block_index:0,scroll_offset:0,anchor_data:{},revision:1}:null}),saveReadingPosition:async()=>{},recordRecent:async()=>conversation,
@@ -479,6 +484,8 @@ try {
     }
     await page.close();
   }
+  if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly)
+    await keyboardNavigationCases({browser,expect,results,errors,bundle,styles:styles.css,html,katexRoot,setCurrent:page=>{current=page;}});
   if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const width of [375,800,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     current=page;

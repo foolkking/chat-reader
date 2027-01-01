@@ -1445,7 +1445,7 @@ export function ConversationReader({
   loadNextActionRef.current = () => { void loadNextWindow(); };
 
   const navigateToTarget = useCallback(
-    async (target: NavigateTarget, options?: { restorePosition?: boolean; isCurrent?: () => boolean; checkpoint?: ScrollAnchorSnapshot }): Promise<NavigationResult> => {
+    async (target: NavigateTarget, options?: { restorePosition?: boolean; isCurrent?: () => boolean; checkpoint?: ScrollAnchorSnapshot; onStart?: (token: number) => void }): Promise<NavigationResult> => {
       const { messageId, blockIndex, characterOffset, endCharacterOffset, quote, prefix, suffix, alignmentOffset, allowMessageFallback } = target;
       const blockId = blockIndex === undefined ? null : `block-${messageId}-${blockIndex}`;
       const messageIdDom = `message-${messageId}`;
@@ -1497,6 +1497,7 @@ export function ConversationReader({
       const resolvedAlignmentOffset = alignmentOffset ?? (targetFirst ? ACTIVE_READING_OFFSET : 12);
       const token = navigationTokenRef.current + 1;
       navigationTokenRef.current = token;
+      options?.onStart?.(token);
       const tokenIsCurrent = () => navigationTokenRef.current === token && ownsReaderReadRecovery(recentOwner) && options?.isCurrent?.() !== false;
       lastNavigationTargetRef.current = target;
       navigationInProgressRef.current = true;
@@ -1731,7 +1732,10 @@ export function ConversationReader({
           fallbackId: resolvedTargetId === messageIdDom ? undefined : messageIdDom,
           tokenIsCurrent,
           offset: resolvedAlignmentOffset,
-          keepBelowHeader: target.source === "search",
+          // Explicit message jumps use the measured toolbar just like search.
+          // Restores and checkpoints retain their exact signed anchor offset.
+          keepBelowHeader: target.source === "search" || (target.source === "message-action"
+            && alignmentOffset === undefined && !options?.restorePosition && !options?.checkpoint),
            characterOffset: exactVersionMatches && (resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId)) ? effectiveCharacterOffset : undefined,
            endCharacterOffset: exactVersionMatches && (resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId)) ? effectiveEndCharacterOffset : undefined,
            quote: resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId) ? navigationQuote : null,
@@ -2013,13 +2017,23 @@ export function ConversationReader({
     requestId?: number;
   };
   const keyboardNavigationRequestRef = useRef(0);
-  const keyboardNavigationPendingRef = useRef<{ key: ReaderMessageShortcut; requestId: number } | null>(null);
+  const keyboardNavigationPendingRef = useRef<{ key: ReaderMessageShortcut; requestId: number; navigationToken?: number } | null>(null);
   const [keyboardNavigationFeedback, setKeyboardNavigationFeedback] = useState<KeyboardNavigationFeedback | null>(null);
   const cancelKeyboardNavigation = useCallback(() => {
-    if (!keyboardNavigationPendingRef.current) return;
+    const pending = keyboardNavigationPendingRef.current;
+    if (!pending) return;
     keyboardNavigationRequestRef.current += 1;
     keyboardNavigationPendingRef.current = null;
     setKeyboardNavigationFeedback(null);
+    // Escape can arrive before the index resolves or after a different jump
+    // took ownership. Retire only this shortcut, without simulating a scroll.
+    if (pending.navigationToken === navigationTokenRef.current && navigationInProgressRef.current) {
+      navigationTokenRef.current += 1;
+      navigationInProgressRef.current = false;
+      setNavigationStage(scrollContainerRef.current, "cancelled");
+      setNavigationStatus("idle");
+      setNavigationFailureReason(null);
+    }
   }, []);
   useEffect(() => {
     setKeyboardNavigationFeedback(null);
@@ -2060,10 +2074,14 @@ export function ConversationReader({
     const current = resolveActiveReadingTarget(root, ACTIVE_READING_OFFSET)?.messageId ?? activeMessageIdRef.current;
     const localIndex = messages.findIndex(message => message.id === current);
     const localNextIndex = localIndex + (key === "j" ? 1 : key === "k" ? -1 : 0);
+    const navigateMessage = (messageId: string) => navigateToTarget({ messageId, source: "message-action" }, {
+      isCurrent: isRequestCurrent,
+      onStart: navigationToken => { keyboardNavigationPendingRef.current = { key, requestId, navigationToken }; },
+    });
     const navigateLocalMessage = async (messageId: string) => {
       keyboardNavigationPendingRef.current = { key, requestId };
       try {
-        const result = await navigateToTarget({ messageId, source: "message-action" }, { isCurrent: isRequestCurrent });
+        const result = await navigateMessage(messageId);
         if (isRequestCurrent() && !result.ok && result.reason !== "cancelled") {
           setKeyboardNavigationFeedback({ kind: "error", key });
         }
@@ -2118,7 +2136,7 @@ export function ConversationReader({
         });
         return;
       }
-      const result = await navigateToTarget({ messageId, source: "message-action" }, { isCurrent: isRequestCurrent });
+      const result = await navigateMessage(messageId);
       // navigateToTarget intentionally advances the scroll-intent generation
       // for an explicit jump. Do not compare against the pre-navigation intent
       // when publishing a real navigation error; user scroll cancellation is
@@ -3717,7 +3735,9 @@ export function ConversationReader({
               <button type="button" onClick={() => void locateTocOriginMessage()} className="shrink-0 rounded-md border border-ui px-2 py-1 text-xs font-medium text-primary hover:bg-subtle" disabled={returnBusy}>{resolvedLocale === "zh-CN" ? "定位原消息" : "Locate message"}</button>
             </div>
           ) : null}
-          {navigationStatus === "loading" ? <div className="border-t border-ui bg-subtle px-[3vw] py-2 text-sm text-accent" role="status">{t("locating")}</div> : null}
+          {/* A pending shortcut already has a live status. A second row would
+              resize the mobile header under the user's wheel on cancellation. */}
+          {navigationStatus === "loading" && keyboardNavigationFeedback?.kind !== "pending" ? <div className="border-t border-ui bg-subtle px-[3vw] py-2 text-sm text-accent" role="status">{t("locating")}</div> : null}
           {navigationStatus === "stale" ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-ui bg-amber-50 px-[3vw] py-2 text-sm text-amber-800" role="status">
               <span className="min-w-0 flex-1">{navigationTargetIsAttachment ? (resolvedLocale === "zh-CN" ? "附件引用对应的正文版本已变化。" : "The message version for this attachment reference has changed.") : t("locateChanged")}</span>
