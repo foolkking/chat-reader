@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from html.entities import html5
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, load_only
 
 from app.models.background_job import BackgroundJob
 from app.models.content_cleanup import (
@@ -485,8 +485,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
     ignored = exception_digests(db, scan_scope, [revision.id for revision in revisions])
     cursor = scan.cursor_message_id
     query = (
-        db.query(Message.id, Message.conversation_id, Message.role,
-                 MessageVersion.id.label("version_id"), MessageVersion.display_text)
+        db.query(Message.id, Message.conversation_id, Message.role, MessageVersion)
         .select_from(Message)
         .join(MessageVersion, MessageVersion.id == Message.current_version_id)
         .join(Conversation, Conversation.id == Message.conversation_id)
@@ -528,21 +527,25 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
     processed_in_chunk = 0
     last_message_id = None
     scanning_targets = set()
+    # Keep the version's normal ORM lifetime, but never fetch its second
+    # text representation, render blocks or metadata during detection.
+    sources = query.options(load_only(MessageVersion.id, MessageVersion.display_text))
     for message_id in message_ids:
         # Keep only bounded identifiers for the batch. Loading full display_text
         # for every row at once makes peak memory proportional to the sum of
         # message bodies rather than the largest single body.
         # Reuse every original scope predicate: a split/merge may have moved
         # the message outside the selected conversations since the ID page.
-        row = query.filter(Message.id == message_id).one_or_none()
+        row = sources.filter(Message.id == message_id).one_or_none()
         if row is None:
             # The message may have been deleted or moved after the identifier
             # page was read. Advancing over it is safe: it is no longer in scope.
             last_message_id = message_id
             processed_in_chunk += 1
             continue
-        source_hash = source_fingerprint(row.display_text)
-        detection = _DetectionContext(row.display_text)
+        version = row.MessageVersion
+        source_hash = source_fingerprint(version.display_text)
+        detection = _DetectionContext(version.display_text)
         if row.conversation_id not in scanning_targets:
             db.query(ContentCleanupScanTarget).filter(
                 ContentCleanupScanTarget.scan_id == scan_id,
@@ -557,7 +560,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
                 continue
             if revision.role_filter and revision.role_filter != row.role:
                 continue
-            for detected in detect_occurrences(row.role, row.display_text, rule, revision, context=detection):
+            for detected in detect_occurrences(row.role, version.display_text, rule, revision, context=detection):
                 if scan.selection_message_id is not None:
                     assert scan.selection_start_offset is not None and scan.selection_end_offset is not None
                     selected_start, selected_end = scan.selection_start_offset, scan.selection_end_offset
@@ -582,7 +585,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
                 detected_rows.extend(partial_rows)
             elif not detected_rows and manual_revision is not None:
                 protected = detection.protects(selected_start, selected_end)
-                deletes_entire_message = not (row.display_text[:selected_start] + row.display_text[selected_end:]).strip()
+                deletes_entire_message = not (version.display_text[:selected_start] + version.display_text[selected_end:]).strip()
                 evidence_codes = ["MANUAL_SELECTION"]
                 if protected:
                     evidence_codes.append("PROTECTED_RANGE")
@@ -598,7 +601,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
                     tuple(evidence_codes),
                 )))
         deduped = deduplicate_occurrences(detected_rows)
-        if "\n" not in row.display_text:
+        if "\n" not in version.display_text:
             def source_position(offset: int) -> tuple[int, int]:
                 return 1, offset + 1
         else:
@@ -606,16 +609,16 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
 
             def source_position(offset: int) -> tuple[int, int]:
                 nonlocal line_cursor, current_line
-                newline = row.display_text.rfind("\n", line_cursor, offset)
+                newline = version.display_text.rfind("\n", line_cursor, offset)
                 if newline >= 0:
-                    current_line += row.display_text.count("\n", line_cursor, offset)
+                    current_line += version.display_text.count("\n", line_cursor, offset)
                     line_cursor = newline + 1
                 return current_line, offset - line_cursor + 1
 
         for revision, detected in sorted(deduped, key=lambda item: (item[1].start, item[1].end)):
             # Apply exceptions after detector precedence; otherwise a generic
             # overlapping detector would immediately recreate the ignored hit.
-            if is_ignored(ignored, revision.id, row.role, row.display_text, detected.start, detected.end):
+            if is_ignored(ignored, revision.id, row.role, version.display_text, detected.start, detected.end):
                 continue
             line_start, column_start = source_position(detected.start)
             line_end, column_end = source_position(detected.end)
@@ -624,7 +627,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
                 rule_revision_id=revision.id,
                 conversation_id=row.conversation_id,
                 message_id=row.id,
-                message_version_id=row.version_id,
+                message_version_id=version.id,
                 source_content_hash=source_hash,
                 start_offset=detected.start,
                 end_offset=detected.end,
@@ -643,7 +646,7 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
         processed_in_chunk += 1
         # Do not retain a prior full source string or its ORM row while the next
         # message is loaded. Occurrence rows contain only bounded match metadata.
-        del row, detection, detected_rows, partial_rows, deduped
+        del row, version, detection, detected_rows, partial_rows, deduped
     if scan.source == "IMPORT" and scan.scope_type == "IMPORT_RESULT":
         # A post-import scan is often a single short conversation. Check the
         # live scoped cursor, even for an exactly full page or a stale total,
