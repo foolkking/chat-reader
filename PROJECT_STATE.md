@@ -1,6 +1,6 @@
 # Project State
 
-开发版[插件大包暂存](docs/system/BROWSER_EXTENSION.md#opfs-staging)按段释放自有文件。[Chrome 封包、独立解压与隔离 Reader 导入](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)通过 15,000 轮、15,000 个附件和单文件超过 4 GiB 的组合。普通窗口实测，未发布。隐私窗口与用户现场故障仍待核实。
+开发版[插件大包暂存](docs/system/BROWSER_EXTENSION.md#opfs-staging)按段释放自有文件。[普通 Chrome 封包、独立解压与隔离 Reader 导入](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)通过 15,000 轮、15,000 个附件和单文件超过 4 GiB 的组合。[无痕窗口](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)另验 24.25 MiB 附件、空间不足重试和窗口隔离。未发布，未取得用户现场首错。
 
 开发版[并发容量测试](docs/system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)在 GitHub 托管环境[独立回归 7 项通过](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-baseline)。同一服务输入下，256 MiB 的[轻量布局完成五人同步五轮](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five)，标准常驻布局登录余量不足。512 MiB 百人任务和 1 GiB 千人首次进度查询分别超时。持续容量目标未通过。
 

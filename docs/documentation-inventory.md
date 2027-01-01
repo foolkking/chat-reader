@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[无痕测试入口](system/BROWSER_EXTENSION.md#opfs-staging)、[浏览器权限、窗口隔离和写满恢复证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)、状态及导航。普通和无痕测试负载分别记录。
+
 2027-01-01 同步[插件浏览器暂存与清理](system/BROWSER_EXTENSION.md#opfs-staging)、[单仓大包验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)、[托管同机对照和首轮查询分段](execution/DEEP_OPTIMIZATION_2026-12-30.md#paired-worker)、状态及导航。已撤回没有稳定收益的通用模板预加载。
 
 2027-01-01 补充[轻量五人同步实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five)、[托管同机对照](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[通用执行模板](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template)、状态及导航。启动布局和实际负载分别验收。

@@ -1,6 +1,6 @@
 # 文档导航
 
-- [插件大包暂存、空间不足和续传](system/BROWSER_EXTENSION.md#opfs-staging) · [Chrome 4 GiB 封包与解压实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)
+- [插件大包暂存、空间不足和续传](system/BROWSER_EXTENSION.md#opfs-staging) · [Chrome 4 GiB 封包与解压实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging) · [无痕隔离及写满重试](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)
 
 - [同时混合读写与托管测试](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [256 MiB 同步五人对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five) · [托管首轮与独立回归](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-baseline) · [停表后的队列核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-burst)
 - [插件导入进度与当前任务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#plugin-progress) · [领取快照、接口代价和并发复核](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-progress)

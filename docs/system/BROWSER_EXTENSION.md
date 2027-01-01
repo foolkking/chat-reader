@@ -27,6 +27,8 @@
 
 [受限空间与真实浏览器验收](../execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)分别记录封包阶段逻辑文件量和解压结果。浏览器配额统计还可能包含原始目录、其他任务和内部文件，不能用成品大小推算绝对所需空间。
 
+`codex/reader-private-*` 和 `codex/reader-staging-*` 测试分支会在临时 Chrome 配置中点击原生无痕开关，验证窗口之间的隔离、跨段封包、写满清理、重试和关闭后的数据释放。[无痕实测](../execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)与普通窗口大包分别记录。测试不会修改安装包权限或用户浏览器设置。
+
 <a id="device-import-recovery"></a>
 ### 原件保留与失败恢复（开发版本）
 
