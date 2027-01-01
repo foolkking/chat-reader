@@ -29,7 +29,7 @@ def _clean(engine):
     return True
 
 
-def prepare_process(engine, bind_to_parent, *, offline_only):
+def prepare_process(engine, bind_to_parent, *, offline_only, restore_gc=False):
     if sys.platform != "linux":
         raise RuntimeError("Worker process templates require Linux")
     from sqlalchemy.orm import configure_mappers
@@ -49,6 +49,8 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
     configure_mappers()
     gc.collect()
     gc.freeze()
+    if restore_gc:
+        gc.enable()
     parent = os.getpid()
     while command := os.read(0, 1):
         if command != b"S" and (offline_only or command != b"M"):

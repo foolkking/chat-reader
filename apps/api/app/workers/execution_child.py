@@ -73,6 +73,10 @@ def main():
         return 3
     kind, task_id, token = sys.argv[1:4]
     task_id, token = uuid.UUID(task_id), uuid.UUID(token)
+    import gc
+    defer_gc = kind == "compact_template" and gc.isenabled()
+    if defer_gc:
+        gc.disable()
     from app.core.database import engine
     compact_serial = kind == "standby" and "--compact-serial" in sys.argv
     if compact_serial:
@@ -88,7 +92,7 @@ def main():
     forked = offline_child or kind == "compact_template"
     if forked:
         from app.workers.offline_template import prepare_process
-        command = prepare_process(engine, bind_to_parent, offline_only=offline_child)
+        command = prepare_process(engine, bind_to_parent, offline_only=offline_child, restore_gc=defer_gc)
         if command is None:
             return 0
         # Only the fresh, parent-bound child reaches this point. The clean
