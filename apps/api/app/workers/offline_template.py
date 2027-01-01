@@ -34,15 +34,15 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
         raise RuntimeError("Worker process templates require Linux")
     from sqlalchemy.orm import configure_mappers
 
-    if offline_only:
-        from app import models
+    from app import models
+    models._register_offline_models()
+    from app.services import background_jobs, offline_download, offline_packages  # noqa: F401
+    from app.services import extension_parallel, feature_policies  # noqa: F401
+    if not offline_only:
+        # Only module definitions and mappers. No statement, task identity,
+        # source or scanner is opened by the fork parent.
+        from app.services import import_queue  # noqa: F401
 
-        models._register_offline_models()
-        from app.services import background_jobs, offline_download, offline_packages  # noqa: F401
-        from app.services import extension_parallel, feature_policies  # noqa: F401
-
-    # General children start with exactly the standby mapper graph. They
-    # choose the parser, model profile and connection pool after forking.
     configure_mappers()
     gc.collect()
     gc.freeze()
