@@ -5,6 +5,7 @@ const { chromium } = createRequire(path.resolve(__dirname, "../../apps/web/packa
 const origin=process.env.UPDATE_LAB_ALTERNATE_PORT==="32482"?"https://localhost:32482":"https://localhost:32481", args=process.argv.slice(2);
 const scope=process.env.UPDATE_LAB_PROGRAM, thermal=process.env.UPDATE_LAB_CACHE;
 const { rehearsalLogin } = require("./rehearsal-login.cjs");
+const { startContinuity } = require("./program-continuity.cjs");
 const crypto=require("node:crypto");
 const mark=(role,rev)=>crypto.createHash("sha256").update(`reader:${role}:${rev}`).digest("hex");
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -127,11 +128,16 @@ async function main(){
     await Promise.all([p.waitForEvent("load"),panel.getByRole("button",{name:/^(Reload page|刷新页面)$/}).click()]);
     await p.waitForURL(origin+"/");
   };
-  let revisions,writeIds=[];
+  let revisions,writeIds=[],continuityRecord;
   const write=async(label)=>{
     const title="program verification "+label+" "+crypto.randomUUID();
     const r=await ctx.request.post(origin+"/api/conversations",{data:{title,messages:[{role:"user",content_markdown:title},{role:"assistant",content_markdown:"preserve this synthetic reply"}]},headers:{Origin:origin}});
-    assert.equal(r.status(),201);const id=(await r.json()).conversation.id;writeIds.push(id);
+    assert.equal(r.status(),201);const created=await r.json(),id=created.conversation.id;writeIds.push(id);
+    if(label==="before"){
+      assert.equal(created.messages.length,2);
+      continuityRecord={id,messages:[{id:created.messages[0].id,body:title},
+        {id:created.messages[1].id,body:"preserve this synthetic reply"}]};
+    }
   };
   if(scope){
     assert.ok(["web","api","api+web"].includes(scope)&&["cold","warm"].includes(thermal));
@@ -197,6 +203,7 @@ async function main(){
     for(const r of ["api","web"])expected[r]=mark(r,action==="apply"&&scope.split("+").includes(r)?revisions.next:revisions.old);
     const anon=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
     let stop=false,outage=0,maxGap=0,firstReady=null,lastGood=performance.now(),wasDown=false,samples=0;
+    const continuity=await startContinuity(ctx.request,origin,continuityRecord,action);
     const start=performance.now();
     const probe=(async()=>{while(!stop){
       const replies=await Promise.all(["/login","/api/health","/api/admin/runtime-status"].map(path=>anon.request.get(origin+path,{timeout:1800}).catch(()=>null)));
@@ -230,11 +237,15 @@ async function main(){
         await delay(80);
       }
       await monitorRefresh;assert.ok(terminal);if(scope==="web")assert.ok(wrote,"concurrent API write while Web switches");
-      await write("after");
-      for(const id of writeIds)assert.equal((await ctx.request.get(origin+"/api/conversations/"+id)).status(),200);
+      const [business]=await Promise.all([continuity.finish(start),(async()=>{
+        await write("after");
+        for(const id of writeIds)assert.equal((await ctx.request.get(origin+"/api/conversations/"+id)).status(),200);
+      })()]);
+      measured.at(-1).business=business;
       console.log("program metrics: "+JSON.stringify(measured.at(-1)));
-    } finally {stop=true;await probe;await anon.close();}
+    } finally {stop=true;await probe;await anon.close();await continuity.stop();}
     await returnFromSuccess(start,panel,action);
+    if(action==="apply")operator("applied",scope);
     continue;
    }
    const start=performance.now();await confirm(panel,action);

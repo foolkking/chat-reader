@@ -16,7 +16,7 @@ python3 scripts/ci/enable-updater-lab-diagnostics.py "$work/updater-source/main.
 (cd "$work/updater-source" && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o "$work/updater" .)
 python3 -m unittest discover -s scripts/ci -p 'test_update*.py'
 if [[ ${3:-} != configuration-* ]]; then
-  node --test scripts/ci/rehearsal-login.test.cjs
+  node --test scripts/ci/rehearsal-login.test.cjs scripts/ci/program-continuity.test.cjs
   corepack pnpm install --frozen-lockfile --ignore-scripts
   corepack pnpm --filter web exec playwright install --with-deps chromium
   node scripts/ci/rehearsal-login-browser.cjs

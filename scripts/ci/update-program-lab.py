@@ -59,6 +59,30 @@ def ids():
     }
 
 
+def data_identity():
+    """Read-only checks on the disposable host, outside the timed cutover."""
+    volumes = {}
+    data_paths = {"/data/" + name for name in ("imports", "exports", "offline", "assets")}
+    for role in ("api", "import-worker", "postgres"):
+        mounts = json.loads(lab.run(
+            "docker", "inspect", "-f", "{{json .Mounts}}", "updatefixture-" + role + "-1",
+        ))
+        paths = {"/var/lib/postgresql/data"} if role == "postgres" else data_paths
+        volumes[role] = {
+            item["Destination"]: item["Name"] for item in mounts
+            if item["Destination"] in paths and item["Type"] == "volume" and item.get("Name")
+        }
+        assert set(volumes[role]) == paths and len(set(volumes[role].values())) == len(paths)
+    assert volumes["api"] == volumes["import-worker"]
+    rows = lab.run(
+        "docker", "exec", "updatefixture-postgres-1", "sh", "-ec",
+        'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atc '
+        '"SELECT version_num FROM alembic_version; SELECT n FROM update_fixture;"',
+    ).decode().splitlines()
+    assert len(rows) == 2 and rows[0] and rows[1] == "7129"
+    return {"mounts": volumes, "schema": rows[0], "marker": rows[1]}
+
+
 def stop_control():
     argv = [os.fsencode(lab.LIB / "updater"), b"control", b""]
     ps = []
@@ -183,7 +207,7 @@ for k in ('imports','exports','offline','assets'):
     lab.run("docker", "exec", "updatefixture-api-1", "python", "-c", seed, str(mib))
     lab.dump(
         scratch / "baseline.json",
-        dict(backups=backups(), runtime=lab.snapshot(), mib=mib),
+        dict(backups=backups(), runtime=lab.snapshot(), identity=data_identity(), mib=mib),
     )
 
 
@@ -255,7 +279,7 @@ def cache(scope, thermal):
                                 pass
 
 
-def verify(scope):
+def verify(scope, *, applied=False):
     baseline = json.loads((lab.LAB / "program-scratch/baseline.json").read_bytes())
     before = json.loads((lab.LAB / "program-scratch/round.json").read_bytes())
     after = ids()
@@ -263,9 +287,12 @@ def verify(scope):
     assert (
         backups() == baseline["backups"]
         and lab.snapshot() == baseline["runtime"]
+        and data_identity() == baseline["identity"]
         and not (lab.PUBLIC / "maintenance").exists()
     )
-    assert state()["Job"]["phase"] == "succeeded" and state()["Current"]["version"] == "v1.0.0"
+    current = state()
+    assert current["Job"]["phase"] == "succeeded"
+    assert current["Current"]["version"] == ("v1.1.0" if applied else "v1.0.0")
     for k in ("imports", "exports", "offline", "assets"):
         assert (
             int(
@@ -285,7 +312,7 @@ def verify(scope):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("op", choices=["enroll", "cert", "cache", "verify"])
+    p.add_argument("op", choices=["enroll", "cert", "cache", "applied", "verify"])
     p.add_argument("arg")
     p.add_argument("thermal", nargs="?", choices=["cold", "warm"])
     a = p.parse_args()
@@ -297,4 +324,4 @@ if __name__ == "__main__":
     elif a.op == "cache":
         cache(a.arg, a.thermal)
     else:
-        verify(a.arg)
+        verify(a.arg, applied=a.op == "applied")
