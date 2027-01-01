@@ -65,7 +65,8 @@ jobs:
             # reproduce the long task seen after the 398/1000 cold runs.
             printf 'diagnostic-only; not release acceptance\n' > "$RUNNER_TEMP/reading-comparison/diagnostic-only.txt"
           fi
-          baseline=43a714f2c13f6e6573eb02916c8ff8f78dd2d82e
+          test "$READER_DIAGNOSTIC_REF" = 6a890ac6ed817836aacbd7064f4d5da2fa5a39b5
+          baseline=b10588dd7e1bdc52cc6655f1863b073ac553f7ba
           cleanup() {
             for file in "$RUNNER_TEMP/perf-api.pid" "$RUNNER_TEMP/perf-worker.pid"; do
               if [ -f "$file" ]; then
