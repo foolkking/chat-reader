@@ -5,6 +5,8 @@ on:
     branches:
       - 'codex/core-users-*'
       - 'codex/core-ops-*'
+      - 'codex/core-burst-1024-*'
+      - 'codex/core-burst-expanded-*'
       - 'codex/core-burst-standard-*'
       - 'codex/core-burst-512-*'
       - 'codex/core-burst-compact-256-*'
@@ -36,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [3, 4]
+        shard: ${{ fromJSON(startsWith(github.ref_name, 'codex/core-burst-512-pair-worker-full-') && '[1,2,3,4]' || '[3,4]') }}
     uses: ./.github/workflows/api-quality-shard.yml
     with:
       shard: ${{ matrix.shard }}
@@ -51,10 +53,13 @@ jobs:
         mib: >-
           ${{ fromJSON(
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-compact-256-') && '[256]' ||
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-1024-') && '[1024]' ||
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-expanded-') && '[512,1024]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' ||
             (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
         profile: >-
           ${{ fromJSON(
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-expanded-') && '["expanded"]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-pair-') && '["simultaneous","peers"]' ||
             (inputs.burst == 'simultaneous' || github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-')) && '["simultaneous"]' ||
             inputs.burst == 'expanded' && '["expanded"]' || inputs.cohorts && '["cohorts"]' ||
@@ -95,17 +100,23 @@ jobs:
           fi
           if [[ "$MATRIX_PROFILE" == simultaneous || "$MATRIX_PROFILE" == expanded ]]; then
             if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              test "$MATRIX_PROFILE" = simultaneous
-              case "$GITHUB_REF" in
-                refs/heads/codex/core-burst-standard-*) ;;
-                refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
-                refs/heads/codex/core-burst-compact-256-*)
-                  test "$TIER" = 256
-                  test "$MATRIX_COMPACT_WEB" = 0
-                  export MATRIX_COMPACT_BURST=1
-                  ;;
-                *) exit 1 ;;
-              esac
+              if [[ "$GITHUB_REF" == refs/heads/codex/core-burst-expanded-* ]]; then
+                test "$MATRIX_PROFILE" = expanded
+                [[ "$TIER" == 512 || "$TIER" == 1024 ]]
+              else
+                test "$MATRIX_PROFILE" = simultaneous
+                case "$GITHUB_REF" in
+                  refs/heads/codex/core-burst-1024-*) test "$TIER" = 1024 ;;
+                  refs/heads/codex/core-burst-standard-*) ;;
+                  refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
+                  refs/heads/codex/core-burst-compact-256-*)
+                    test "$TIER" = 256
+                    test "$MATRIX_COMPACT_WEB" = 0
+                    export MATRIX_COMPACT_BURST=1
+                    ;;
+                  *) exit 1 ;;
+                esac
+              fi
             else
               test "$GITHUB_EVENT_NAME" = workflow_dispatch
             fi

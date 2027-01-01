@@ -12,6 +12,7 @@ from app.api.request_slots import short_query
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
 from app.core.http_middleware import LOGIN_POLL_PATH, on_response_start
+from app.core.progress_pacing import observed, pace
 from app.core.web_origins import match_request_web_origin
 from app.services.auth import SESSION_COOKIE_NAME, SESSION_PRESENCE_COOKIE_NAME, SessionAuthentication, authenticate_session, session_rejection_reason
 
@@ -41,9 +42,18 @@ class AuthenticationMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        result = await self._authorize(Request(scope, receive), send)
+        request = Request(scope, receive)
+        ticket = await pace(request) if get_settings().auth_enabled else None
+        result = await self._authorize(request, send)
         if isinstance(result, Response):
+            if ticket is not None:
+                observed(ticket, False)
             return await result(scope, receive, send)
+        if ticket is not None:
+            def record_poll(response: Response) -> None:
+                observed(ticket, response.status_code == 200 and getattr(request.state, "queued_poll", False))
+
+            result = on_response_start(result, record_poll)
         await self.app(scope, receive, result)
 
     async def _authorize(self, request: Request, send: Send) -> Response | Send:

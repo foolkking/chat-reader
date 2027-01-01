@@ -535,3 +535,124 @@ def test_failed_import_retry_is_idempotent(client: TestClient) -> None:
     assert second_payload["status"] == "queued"
     assert second_payload["queued_at"] == queued_at
     assert second_payload["attempt_count"] == 0
+
+
+@pytest.mark.parametrize("route", [
+    "/api/tasks/{}", "/api/imports/{}/status", "/api/extension/v1/imports/{}", "/api/append-imports/{}",
+])
+def test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write(monkeypatch, route):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from starlette.requests import Request
+    from app.core import progress_pacing as pacing
+
+    path = route.format(uuid.uuid4())
+    sleep = AsyncMock()
+    monkeypatch.setattr(pacing, "sleep", sleep)
+
+    def request(target=path, method="GET", credential=b"synthetic", extra=b""):
+        headers = []
+        if credential:
+            headers = [(b"authorization", b"Bearer " + credential)] if "/extension/" in target else [
+                (b"cookie", b"chat_reader_session=" + credential + extra)]
+        return Request(dict(type="http", method=method, path=target, headers=headers))
+
+    async def exercise():
+        ticket = await pacing.pace(request())
+        polls, key = ticket
+        assert isinstance(key, int)
+        pacing.observed(ticket, True)
+        await pacing.pace(request())
+        for i in range(90):
+            pacing.observed((polls, i), True)
+        assert await pacing.pace(request(method="POST")) is None
+        assert await pacing.pace(request(target=path + "/cancel")) is None
+        assert await pacing.pace(request(credential=b"")) is None
+        assert await pacing.pace(request(target=route.format(uuid.uuid4()))) != ticket
+        assert await pacing.pace(request(credential=b"different")) != ticket
+        sleep.assert_not_awaited()
+        assert await pacing.pace(request(extra=b"; theme=dark")) == ticket
+        sleep.assert_awaited_once()
+        assert 0 < sleep.await_args.args[0] <= 4
+        pacing.observed(ticket, False)
+        await pacing.pace(request())
+        sleep.assert_awaited_once()
+        assert key not in polls.recent
+
+    asyncio.run(exercise())
+
+
+def test_queued_poll_timestamps_expire_and_bound_abandoned_clients():
+    from app.core.progress_pacing import Polls
+
+    polls = Polls()
+    for key in range(3000):
+        polls.remember(key, 1.0)
+    assert len(polls.recent) == 2048 and 0 not in polls.recent
+    assert polls.delay(2999, 1.0) == 4
+    assert polls.delay(2999, 4.5) == 0.5
+    assert polls.delay(2999, 5.0) == 0
+    polls.remember(2999, 8.9)
+    assert polls.delay(2999, 9.0) == 0 and list(polls.recent) == [2999]
+
+
+@pytest.mark.parametrize("change", ["cancel", "revoked", "missing", "complete"])
+def test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response(monkeypatch, change):
+    import asyncio
+    from types import SimpleNamespace
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from app.core import auth_middleware, progress_pacing as pacing
+
+    monkeypatch.setattr(auth_middleware, "get_settings", lambda: SimpleNamespace(auth_enabled=True))
+    events = []
+    path = f"/api/tasks/{uuid.uuid4()}"
+    scope = dict(type="http", method="GET", path=path,
+                 headers=[(b"cookie", b"chat_reader_session=synthetic")])
+
+    async def authorize(request, send):
+        events.append("authorize")
+        return Response(status_code=401) if change == "revoked" else send
+
+    async def app(scope, receive, send):
+        events.append("read")
+        Request(scope).state.queued_poll = change == "missing"
+        await Response(status_code=404 if change == "missing" else 200)(scope, receive, send)
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            events.append(message["status"])
+
+    async def wait(seconds):
+        assert 0 < seconds <= 4
+        events.append("wait")
+        if change == "cancel":
+            await asyncio.Event().wait()
+
+    async def exercise():
+        middleware = auth_middleware.AuthenticationMiddleware(app)
+        monkeypatch.setattr(middleware, "_authorize", authorize)
+        monkeypatch.setattr(pacing, "sleep", wait)
+        ticket = await pacing.pace(Request(scope))
+        polls, key = ticket
+        for i in range(20):
+            pacing.observed((polls, i), True)
+        pacing.observed(ticket, True)
+        task = asyncio.create_task(middleware(scope, None, send))
+        await asyncio.sleep(0)
+        if change == "cancel":
+            assert events == ["wait"]
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert events == ["wait"]
+            return
+        await task
+        assert key not in polls.recent
+        assert events == {
+            "revoked": ["wait", "authorize", 401],
+            "missing": ["wait", "authorize", "read", 404],
+            "complete": ["wait", "authorize", "read", 200],
+        }[change]
+
+    asyncio.run(exercise())

@@ -153,15 +153,19 @@ def processes(group, descriptors=None):
             info = read(p / "stat").rsplit(")", 1)[1].split()
             rss = int(info[21]) * os.sysconf("SC_PAGE_SIZE")
             ticks = int(info[11]) + int(info[12])
+            waited = int(info[13]) + int(info[14])
         except (OSError, IndexError):
             continue
         if descriptors is not None and not unlinked_files(p, objects):
             descriptors["unreadable_processes"] += 1
-        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, pss_processes=0,
+        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, cpu_ticks_reaped=0, pss_processes=0,
                                         rss_anon_processes=0))
         r["processes"] += 1
         r["rss"] += rss
         r["cpu_ticks_live"] += ticks
+        # Include CPU from short-lived executors and database backends once
+        # reaped. It belongs to the parent's tree, not the parent's own work.
+        r["cpu_ticks_reaped"] += waited
         anon = anonymous_rss(p)
         if anon is not None:
             r["rss_anon_processes"] += 1

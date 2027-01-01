@@ -923,3 +923,29 @@ def test_idle_probe_never_grants_a_claim_or_delays_maintenance(monkeypatch, chan
     if change == "maintenance":
         assert [e[1] for e in loop.events if e[0] == "spawn"] == ["maintenance"]
     assert loop.events.count(("reconcile",)) == {"empty": 2, "heartbeat": 4}.get(change, 3)
+
+
+def test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(supervisor, "SessionLocal", sessionmaker(engine))
+    hints = []
+    monkeypatch.setattr(supervisor, "_offline_next", lambda db: hints.append("offline") or True)
+    with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE imports (id int, status text, next_run_at datetime)")
+        db.exec_driver_sql("CREATE TABLE background_jobs (id int, status text, next_run_at datetime, job_type text)")
+        db.exec_driver_sql("INSERT INTO background_jobs VALUES (1,'queued',NULL,'offline_package'),"
+                           "(2,'queued',NULL,'content_noise_scan'),(3,'queued','2999-01-01','append')")
+    assert supervisor._offline_waiting(starting=True)
+    for table, row in (("imports", "4, 'queued', NULL"), ("background_jobs", "4, 'queued', NULL, 'append'")):
+        with engine.begin() as db:
+            db.exec_driver_sql(f"INSERT INTO {table} VALUES ({row})")
+        assert not supervisor._offline_waiting(starting=True)
+        assert supervisor._offline_waiting(starting=False)
+        with engine.begin() as db:
+            assert db.exec_driver_sql(f"SELECT status FROM {table} WHERE id=4").scalar() == "queued"
+            db.exec_driver_sql(f"DELETE FROM {table} WHERE id=4")
+    assert hints == ["offline"]
+    engine.dispose()

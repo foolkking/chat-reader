@@ -268,7 +268,9 @@ def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
 @router.get("/api/append-imports/{iid}")
 def status(iid: UUID, request: Request, response: Response, db: Session = DB):
     response.headers["Cache-Control"] = "private, no-store"
-    return metadata(source(db, request, iid, allow_committed_result=True))
+    record = source(db, request, iid, allow_committed_result=True)
+    request.state.queued_poll = record.phase == "queued" and record.status == "queued"
+    return metadata(record)
 
 
 @router.get("/api/append-imports/{iid}/targets")

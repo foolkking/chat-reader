@@ -540,10 +540,23 @@ def _offline_next(db):
 
 def _offline_waiting(*, starting):
     """A hot template only needs to check whether any packages remain."""
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
     with SessionLocal() as db:
         bound_worker_transaction(db)
         if starting:
+            # Don't discard the clean mixed-work parent for a short offline
+            # run between other foreground tasks. This hint never picks the
+            # actual task, which is still chosen and locked by claim().
+            now = datetime.now(timezone.utc)
+            mixed = or_(
+                select(ImportRecord.id).where(ImportRecord.status == "queued", eligible(ImportRecord, now)).exists(),
+                select(BackgroundJob.id).where(
+                    BackgroundJob.status == "queued", eligible(BackgroundJob, now),
+                    BackgroundJob.job_type.not_in(("offline_package", "content_noise_scan")),
+                ).exists(),
+            )
+            if db.scalar(select(mixed)):
+                return False
             return _offline_next(db)
         pending = select(BackgroundJob.id).where(
             BackgroundJob.status == "queued", BackgroundJob.job_type == "offline_package", eligible(BackgroundJob),

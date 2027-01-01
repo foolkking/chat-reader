@@ -242,6 +242,19 @@ class Contracts(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, 2 if flags else 0, result.stderr)
 
+    def test_cpu_ticks_of_reaped_children_are_separate_from_live_work(self):
+        def read(path):
+            fields = ["S"] + ["0"] * 21
+            fields[11:15] = ["3", "7", "13", "17"]
+            return {"cgroup.procs": "123 456", "comm": "postgres", "cmdline": "",
+                    "stat": "1 (name with ) space) " + " ".join(fields)}[path.name]
+
+        with (patch.object(monitor, "read", read), patch.object(monitor.os, "sysconf", return_value=4096, create=True),
+              patch.object(monitor, "anonymous_rss", return_value=None),
+              patch.object(monitor, "process_memory", return_value=None)):
+            stats = monitor.processes(Path("isolated"))["postgres"]
+        self.assertEqual((stats["processes"], stats["cpu_ticks_live"], stats["cpu_ticks_reaped"]), (2, 20, 60))
+
     def test_open_unlinked_regular_files_are_counted_once_until_last_close(self):
         objects = {}
         with tempfile.TemporaryDirectory() as tmp:

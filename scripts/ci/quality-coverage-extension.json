@@ -4127,7 +4127,7 @@
     },
     "tests/test_tasks_api.py": {
       "previous_source_lf_sha256": "7e9fdd4a82956839eb40ba8f9675a47efd7d80e628eaa003a57d4847d30c84b6",
-      "source_lf_sha256": "9abeafefa3af93945553b17ad6c75289cc81b991fa03e7ff0c5dd08b65690ae6",
+      "source_lf_sha256": "70c8f7899302b0c72a2413e819f3c79c0e861280b11e9b1c249dbda18f8c7daf",
       "previous_nodeids": [
         "tests/test_tasks_api.py::test_authored_attachment_error_survives_writer_and_task_api_projection[error0]",
         "tests/test_tasks_api.py::test_authored_attachment_error_survives_writer_and_task_api_projection[error1]",
@@ -4229,20 +4229,38 @@
         "tests/test_tasks_api.py::test_failed_background_task_retry_is_idempotent_across_task_types[conversation_merge]",
         "tests/test_tasks_api.py::test_failed_background_task_retry_is_idempotent_across_task_types[conversation_export]",
         "tests/test_tasks_api.py::test_failed_background_task_retry_is_idempotent_across_task_types[conversation_batch_delete]",
-        "tests/test_tasks_api.py::test_failed_import_retry_is_idempotent"
+        "tests/test_tasks_api.py::test_failed_import_retry_is_idempotent",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/tasks/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/imports/{}/status]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/extension/v1/imports/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/append-imports/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timestamps_expire_and_bound_abandoned_clients",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[cancel]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[revoked]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[missing]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[complete]"
       ],
       "added_nodeids": [
         "tests/test_tasks_api.py::test_merge_storage_failure_preserves_only_the_public_code_in_worker_and_task_api",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-cr_v2-None]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-None-context_package]",
-        "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[personal_archive_export-None-personal_cr]"
+        "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[personal_archive_export-None-personal_cr]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/tasks/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/imports/{}/status]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/extension/v1/imports/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timing_is_per_route_and_credential_and_never_delays_a_write[/api/append-imports/{}]",
+        "tests/test_tasks_api.py::test_queued_poll_timestamps_expire_and_bound_abandoned_clients",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[cancel]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[revoked]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[missing]",
+        "tests/test_tasks_api.py::test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response[complete]"
       ],
       "removed_nodeids": [
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-cr_v2-cr_v2]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-None-cr_v2]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[personal_archive_export-None-cr_v2]"
       ],
-      "reason": "Update only export-kind expectations for the approved personal/system .cr contract; retain all other task projection cases. Check typed account capacity errors and redaction from the merge worker through the task API."
+      "reason": "Update only export-kind expectations for the approved personal/system .cr contract; retain all other task projection cases. Check typed account capacity errors and redaction from the merge worker through the task API. Verify queued polling across four routes, session isolation, age and size bounds, cancellation and fresh authorization."
     },
     "tests/test_cr_archive_description.py": {
       "previous_source_lf_sha256": "15cae626f8ca88065452571aeb061e908d0bf256e9d22021221eb9dc3fe8decb",
@@ -4764,7 +4782,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "27b41b99dabba0876a38b53e3f3d2e1588516abb64b8295cca8cba18d4342ee9",
+      "source_lf_sha256": "1a52ddbec82e255adf21eaa82fcb457da38aac0a1be4e86b738e3e03beefe355",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4836,7 +4854,8 @@
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[error]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
-        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]"
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]",
+        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work"
       ],
       "added_nodeids": [
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
@@ -4873,9 +4892,10 @@
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[error]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
-        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]"
+        "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]",
+        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work. Check the mixed-queue template hint without selecting or changing the claimed task."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
@@ -5478,7 +5498,7 @@
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
-      "source_lf_sha256": "145128820a825076e79800f9097a9d03e861b5b1dc1bca804761350ca7293f62",
+      "source_lf_sha256": "3d682fac9b31c5bf84738c417ba287635b11d3f91c90eb02c8b5fc57a7ab4582",
       "previous_nodeids": [
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
@@ -5518,14 +5538,18 @@
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-effective_limits-app.services.feature_policies]",
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.exporting.archive_task_status-SystemBackupRecord-app.models.administration]",
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-hash_password-app.services.auth]",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]",
+        "tests/test_worker_model_registration.py::test_template_prepares_definitions_before_reading_any_command[mixed]",
+        "tests/test_worker_model_registration.py::test_template_prepares_definitions_before_reading_any_command[offline]"
       ],
       "added_nodeids": [
         "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[content_noise_scan-82-other]",
         "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[conversation_derived_rebuild-76-history]",
-        "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade"
+        "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade",
+        "tests/test_worker_model_registration.py::test_template_prepares_definitions_before_reading_any_command[mixed]",
+        "tests/test_worker_model_registration.py::test_template_prepares_definitions_before_reading_any_command[offline]"
       ],
-      "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration. Validate stored partial index and scan profiles, complete relationship closure and fallback to full registration."
+      "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration. Validate stored partial index and scan profiles, complete relationship closure and fallback to full registration. Exercise initial mixed and offline model registration under fresh-process guards."
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",

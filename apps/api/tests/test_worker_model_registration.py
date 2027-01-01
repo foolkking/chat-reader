@@ -253,3 +253,35 @@ def test_passive_maintenance_does_not_initialize_password_verification(tmp_path)
 ])
 def test_selected_service_reexports_are_the_original_objects(module, name, provider):
     assert getattr(importlib.import_module(module), name) is getattr(importlib.import_module(provider), name)
+
+
+@pytest.mark.parametrize("profile", ["mixed", "offline"])
+def test_template_prepares_definitions_before_reading_any_command(tmp_path, profile):
+    result = _fresh(tmp_path, """
+        from importlib.machinery import ModuleSpec
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import threading
+        import sqlalchemy
+        sqlalchemy.engine.Engine.connect = forbidden
+        sys.modules["__main__"].__spec__ = ModuleSpec("app.workers.execution_child", None)
+        from app.core.database import engine
+        from app.services import execution_control, execution_reconciliation
+        from app.workers import offline_template
+        before = threading.enumerate()
+        offline = sys.argv[3] == "offline"
+        # End at the first command read. Never bind, fork or receive user data.
+        with patch.object(offline_template, "sys", SimpleNamespace(platform="linux")), \
+             patch.object(offline_template.os, "read", return_value=b"") as read:
+            assert offline_template.prepare_process(engine, forbidden, offline_only=offline) is None
+            read.assert_called_once_with(0, 1)
+        assert threading.enumerate() == before
+        assert not {"starlette.requests", "python_multipart", "PIL.Image"} & sys.modules.keys()
+        assert "app.services.offline_packages" in sys.modules
+        for module in ("import_queue", "adaptive_import.service", "content_cleanup", "derived_rebuild",
+                       "selective_append"):
+            assert ("app.services." + module in sys.modules) == (not offline), module
+    """ + _FACTS + """
+        print(json.dumps(facts()))
+    """, profile)
+    assert result["mappers"] == (78 if profile == "offline" else 90)

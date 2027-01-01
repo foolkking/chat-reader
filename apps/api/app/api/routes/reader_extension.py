@@ -523,6 +523,7 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
         record = snapshot[0]
     else:
         record = _record(db, request, iid)
+    request.state.queued_poll = record.phase == "queued" and record.status in ("queued", "analyzing")
     summary = record.analysis_summary or {}
     pause = summary.get("pause")
     retained = bool(record.status == "paused" and record.session_state == "PAUSED" and isinstance(pause, dict) and pause.get("task_id") and pause["task_id"] == summary.get("analysis_task_id"))
