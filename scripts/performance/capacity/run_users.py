@@ -407,12 +407,28 @@ def main():
             resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
+        experiment = os.environ.get("GITHUB_REF_NAME", "").startswith("codex/core-burst-512-byte-")
         if os.environ.get("MATRIX_PAIRED") == "1":
             paired_control(root, output, storage, source, receipt, workload)
+        if experiment:
+            check(profile == "simultaneous" and tier == 512 and os.environ.get("MATRIX_PAIRED") == "0", "experiment_scope")
+            reverse = "-reverse-" in os.environ["GITHUB_REF_NAME"]
+            os.environ["READER_PYC"] = "checked" if reverse else "off"
+            directory = output / "control"
+            directory.mkdir(mode=0o700)
+            first = case(root, directory, storage, "candidate", source, sha, tier, None,
+                         user_workload=workload, operation_burst=True, operations=True)
+            receipt["control"] = {key: first.get(key) for key in ("revision", "tree_sha256", "status", "stage", "reason", "pyc")}
+            check(first.get("removed_own_container") and first.get("removed_workspace") and first.get("stage_stats")
+                  and not first.get("cleanup_error") and first["revision"] == sha, "control_integrity")
+            os.environ["READER_PYC"] = "off" if reverse else "checked"
         result = case(root, output, storage, "candidate", source, sha, tier, None,
                       user_workload=workload,
                       operation_burst=profile in ("simultaneous", "expanded"),
                       operations=profile in ("operations", "peers", "cohorts", "simultaneous", "expanded"))
+        if experiment:
+            check(result["revision"] == sha and result["tree_sha256"] == first["tree_sha256"]
+                  and {result["pyc"], first["pyc"]} == {"off", "checked"}, "comparison_integrity")
         receipt["status"] = result["status"]
         if "control" in receipt:
             receipt["candidate_status"] = result["status"]

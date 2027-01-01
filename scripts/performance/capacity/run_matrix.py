@@ -340,6 +340,9 @@ class Owned:
 
 
 def build(source, work, out, variant, revision, expected, token, result):
+    mode = os.environ.get("READER_PYC", "off")
+    check(mode in ("off", "checked"), "pyc_mode")
+    result["pyc"] = mode
     stage = work / "stage"
     f = fingerprint(source, stage)
     write(out / "inputs.json", f)
@@ -363,6 +366,7 @@ def build(source, work, out, variant, revision, expected, token, result):
         "BUILD_REVISION=" + actual_rev,
         "--build-arg",
         "TREE_SHA256=" + digest,
+        "--build-arg", "READER_PYC=" + mode,
         str(stage),
     ]
     subprocess.run(DOCKER + cmd, check=True, timeout=1800)
@@ -374,9 +378,11 @@ def build(source, work, out, variant, revision, expected, token, result):
     check(
         labels.get("reader.matrix.source") == digest
         and labels.get("reader.matrix.build") == token
-        and labels.get("reader.matrix.revision") == actual_rev,
+        and labels.get("reader.matrix.revision") == actual_rev
+        and labels.get("reader.matrix.pyc") == mode,
         "image_identity",
     )
+    result["image_size"] = int(command(["image", "inspect", "--format", "{{.Size}}", image], timeout=20))
     return image
 
 

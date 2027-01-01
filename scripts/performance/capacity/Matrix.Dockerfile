@@ -42,6 +42,13 @@ ARG BUILD_REVISION
 ARG TREE_SHA256
 LABEL reader.matrix.source="${TREE_SHA256}" reader.matrix.revision="${BUILD_REVISION}"
 WORKDIR /app
+ARG READER_PYC=off
+LABEL reader.matrix.pyc="${READER_PYC}"
+RUN test -z "$(find app -name '*.pyc' -print -quit)" && \
+    if [ "$READER_PYC" = checked ]; then \
+      python -B -m compileall --invalidation-mode checked-hash -f -q -j 1 app && \
+      python -B -c 'from importlib.util import cache_from_source, source_hash; from pathlib import Path; sources=list(Path("app").rglob("*.py")); assert sources; assert all(Path(cache_from_source(str(p))).read_bytes()[4:16]==bytes([3,0,0,0])+source_hash(p.read_bytes()) for p in sources); print("verified", len(sources))'; \
+    else test "$READER_PYC" = off; fi
 RUN test -s /front/apps/web/server.js && gosu chatreader python -B -c \
     'from app.main import app; import app.services.storage.disk_admission, app.services.adaptive_import.web_upload, app.services.extension_transfer, app.workers.import_worker, app.workers.execution_child'
 ENTRYPOINT ["/bin/bash", "/lab/boot.sh"]
