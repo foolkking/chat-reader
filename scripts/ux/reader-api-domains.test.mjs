@@ -20,6 +20,9 @@ function fixture(status = "ready") {
   }, async (path, init) => {
     calls.push({ path, ...init });
     if (path.endsWith("/expired")) access.configureOfflineAccess(true);
+    if (path === "/api/imports/preview") {
+      return Response.json({ detail: { code: "pairing_ambiguous", message: "Synthetic diagnostics" } }, { status: 422 });
+    }
     if (path.endsWith("/expired") || path.endsWith("/denied") || path.endsWith("/unlock")) {
       return Response.json({ detail: { code: "DENIED", message: "denied" } }, {
         status: 401, headers: { "X-Chat-Reader-Auth-Reason": "expired" },
@@ -29,6 +32,18 @@ function fixture(status = "ready") {
   }, window);
   return { api, calls, sessions, failures };
 }
+
+test("the original preview entry localizes structured errors through the shared transport", async () => {
+  const { api, calls, sessions, failures } = fixture();
+  await assert.rejects(api.previewImport([new File(["{}"], "对话.json"), new File(["## User"], "对话.md")]),
+    error => error instanceof api.ApiRequestError && error.status === 422 && error.code === "pairing_ambiguous"
+      && error.message === "JSON 与 Markdown 存在多个同等可靠的配对结果，无法确定消息对应关系。");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].body.getAll("files").map(file => file.name), ["对话.json", "对话.md"]);
+  assert.deepEqual(sessions, [[422, "synthetic"]]);
+  assert.deepEqual(failures, []);
+});
 
 test("the public Reader keeps escaped tokens, turn anchors and cancellable JSON search", async () => {
   const { api, calls, failures } = fixture("sign-in-required");

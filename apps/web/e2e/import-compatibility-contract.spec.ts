@@ -27,13 +27,16 @@ test("JSON context recognizes single-role Markdown without accepting arbitrary M
 test("import preview exposes bounded alignment diagnostics and localizes structured errors", () => {
   const schema = source("../api/app/schemas/import_schema.py");
   const preview = source("features/import/import-preview-card.tsx");
-  const api = source("lib/api.ts");
+  const api = source("lib/api-request.ts");
 
   expect(schema).toContain("class ImportAlignmentIssue");
   expect(schema).toContain("ignored_json_empty_count");
   expect(schema).toContain("ignored_markdown_empty_count");
   expect(preview).toContain('data-testid="import-empty-message-summary"');
   expect(preview).toContain('data-testid="import-alignment-issues"');
+  expect(source("lib/api.ts")).toMatch(/import {[^}]*fetchJson[^}]*} from "\.\/api-request"/);
+  expect(source("lib/api.ts")).toContain('fetchJson<ImportPreviewResponse>("/api/imports/preview"');
+  expect(api).toContain("throw await getApiRequestError(response, path)");
   expect(api).toContain('typeof detail?.code === "string"');
   expect(api).toContain("localizedImportError(code)");
   expect(api).toContain("JSON 与 Markdown 存在多个同等可靠的配对结果");
