@@ -23,8 +23,12 @@ def _uses_streaming_models(record):
     return all(map(streaming_document, originals))
 
 
+_sample_kind = 0
+
+
 def _select_model_registration(kind, task_id):
     """Read-only selection before any business work or heartbeat thread."""
+    global _sample_kind
     from app import models
     from app.core.database import SessionLocal
 
@@ -36,6 +40,9 @@ def _select_model_registration(kind, task_id):
         from app.models.background_job import BackgroundJob
         with SessionLocal() as db:
             job = db.get(BackgroundJob, task_id)
+            if job:
+                _sample_kind = {"adaptive_import_analysis": 1, "content_noise_scan": 2, "offline_package": 3,
+                                "conversation_derived_rebuild": 4}.get(job.job_type, 0)
             payload = job.payload if job is not None and isinstance(job.payload, dict) else {}
             if job is not None and job.job_type == "offline_package":
                 models._register_offline_models()
@@ -52,6 +59,8 @@ def _select_model_registration(kind, task_id):
         from app.models.import_record import ImportRecord
         with SessionLocal() as db:
             record = db.get(ImportRecord, task_id)
+            _sample_kind = (5 if record and record.source_profile == "native_conversation_append_v1" else
+                            6 if record and (record.analysis_summary or {}).get("extension_device") else 7)
             if not _uses_streaming_models(record):
                 models._register_all_models()
 
@@ -127,7 +136,62 @@ def main():
             task_id, token = uuid.UUID(fields[1]), uuid.UUID(fields[2])
         except ValueError:
             return 3
+    # Synthetic Linux diagnostic only. Only numeric category totals cross the boundary.
+    import signal
+    import time
+    hist = [0] * 15
+    logic = [0] * 12
+
+    def sample(signum, current):
+        bucket = owner = 0
+        while current:
+            name = current.f_globals.get("__name__", "")
+            fn = current.f_code.co_name
+            if name.startswith(("importlib.", "_frozen_importlib")):
+                bucket = 1
+            elif name.startswith("sqlalchemy"):
+                if fn in ("_compiler", "_compile_w_cache", "_compile_context", "_generate_cache_key", "_gen_cache_key"):
+                    if bucket not in (1, 5, 8):
+                        bucket = 8 if bucket == 7 else 5 if fn == "_compiler" else 7
+                elif fn in ("configure_mappers", "_configure_registries", "_do_configure_registries"):
+                    bucket = 2
+                elif fn in ("_connection_for_bind", "_invoke_creator", "_create_connection"):
+                    bucket = 3
+                elif name.startswith("sqlalchemy.sql.compiler"):
+                    bucket = 5
+                elif name.startswith("sqlalchemy.orm.loading"):
+                    bucket = 6
+                elif not bucket:
+                    bucket = 4
+            elif name.startswith("psycopg") and bucket == 0:
+                bucket = 9
+            elif name.startswith("app."):
+                if not owner:
+                    owner = (1 if 'execution_control' in name else 2 if 'reconciliation' in name else
+                             3 if 'extension_parallel' in name or 'background_parallel' in name else
+                             4 if 'execution_child' in name else 5 if 'account_storage' in name else
+                             6 if 'feature_polici' in name else 7 if 'cleanup' in name else
+                             8 if 'adaptive_import' in name else 9 if 'import_' in name else
+                             10 if 'offline' in name else 11)
+                if not bucket:
+                    bucket = 10 if 'memory' in name else 11
+            elif name in ('json', 'json.decoder','json.encoder') and not bucket:
+                bucket = 12
+            elif name.startswith(('pathlib', 'posixpath', 'os', 'shutil', 'tempfile')) and not bucket:
+                bucket = 13
+            elif name.startswith(('logging', 'threading')) and not bucket:
+                bucket = 14
+            current = current.f_back
+        hist[bucket] += 1
+        logic[owner] += 1
+
+    signal.signal(signal.SIGPROF, sample)
+    start = time.process_time_ns()
+    signal.setitimer(signal.ITIMER_PROF, .004, .004)
     result = _execute(kind, task_id, token, offline_child, compact_serial=compact_serial)
+    signal.setitimer(signal.ITIMER_PROF, 0)
+    cpu = (time.process_time_ns() - start)//1000
+    os.write(2, ("cpu_sample " + " ".join(map(str, [_sample_kind, cpu, *hist, *logic])) + "\n").encode())
     if forked:
         # All task context managers (including lease and heartbeat) have
         # exited. Avoid dirtying the shared interpreter heap on finalization.

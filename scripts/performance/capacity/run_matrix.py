@@ -225,6 +225,7 @@ def _scan_log(stream):
     tail = deque(maxlen=128)
     pressure = deque(maxlen=256)
     refusals = deque(maxlen=256)
+    telemetry = []
     cycles = CycleMeasurements()
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
@@ -242,6 +243,8 @@ def _scan_log(stream):
             tail.append(line.decode("utf8", "replace") + " [incomplete]")
             break
         text = line.decode("utf8", "replace").rstrip("\r\n")
+        if len(telemetry) < 1200 and re.fullmatch(r"cpu_sample(?: [0-9]{1,10}){29}", text):
+            telemetry.append(list(map(int, text.split()[1:])))
         cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
@@ -253,6 +256,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if telemetry:
+        result["cpu_sample"] = telemetry
     if cycles.outcomes:
         result["cycles"] = cycles.summary()
     if count:
