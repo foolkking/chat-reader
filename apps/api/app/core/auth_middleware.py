@@ -44,17 +44,25 @@ class AuthenticationMiddleware:
             return await self.app(scope, receive, send)
         request = Request(scope, receive)
         ticket = await pace(request) if get_settings().auth_enabled else None
-        result = await self._authorize(request, send)
-        if isinstance(result, Response):
+        lease = [] if ticket is not None else None
+        request.state.status_lease = lease
+        try:
+            result = await self._authorize(request, send)
+            if isinstance(result, Response):
+                if ticket is not None:
+                    observed(ticket, False)
+                return await result(scope, receive, send)
             if ticket is not None:
-                observed(ticket, False)
-            return await result(scope, receive, send)
-        if ticket is not None:
-            def record_poll(response: Response) -> None:
-                observed(ticket, response.status_code == 200 and getattr(request.state, "queued_poll", False))
+                def record_poll(response: Response) -> None:
+                    observed(ticket, response.status_code == 200 and getattr(request.state, "queued_poll", False))
 
-            result = on_response_start(result, record_poll)
-        await self.app(scope, receive, result)
+                result = on_response_start(result, record_poll)
+            await self.app(scope, receive, result)
+        finally:
+            if lease:
+                lookup, handoff, borrower = lease.pop()
+                handoff.release_on_behalf_of(borrower)
+                lookup.release_on_behalf_of(borrower)
 
     async def _authorize(self, request: Request, send: Send) -> Response | Send:
         settings = get_settings()
@@ -77,7 +85,7 @@ class AuthenticationMiddleware:
                     with SessionLocal() as db:
                         return authenticate_device(db, request.headers.get("authorization"), origin)
                 try:
-                    request.state.auth = await short_query(verify)
+                    request.state.auth = await short_query(verify, poll=request.state.status_lease)
                 except HTTPException as exc:
                     return _json_error(exc.status_code, exc.detail)
                 except SQLAlchemyError:
@@ -104,7 +112,7 @@ class AuthenticationMiddleware:
         try:
             authentication = await short_query(
                 _authenticate_request, token, settings,
-                not _passive_request(request),
+                not _passive_request(request), poll=request.state.status_lease,
             )
         except SQLAlchemyError:
             return _json_error(503, "Authentication service unavailable.")

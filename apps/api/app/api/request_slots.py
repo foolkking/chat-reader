@@ -5,7 +5,7 @@ from contextvars import ContextVar
 import secrets
 import time
 
-from anyio import CapacityLimiter, fail_after
+from anyio import CapacityLimiter, WouldBlock, fail_after
 from anyio.lowlevel import RunVar
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -148,6 +148,7 @@ def _limits():
         extra = int(size == 5 and capacity is not None and capacity >= 1024**3)
         limits = {
             "lookup": CapacityLimiter(size),
+            "handoff": CapacityLimiter(2) if size == 5 else None,
             "request": CapacityLimiter(size),
             "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
@@ -158,12 +159,34 @@ def _limits():
     return limits
 
 
-async def short_query(function, *args):
+async def short_query(function, *args, poll=None):
     """An authentication or policy lookup returns its connection before exit."""
     if engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
-    async with _limits()["lookup"]:
-        return await run_in_threadpool(function, *args)
+    limits = _limits()
+    lookup = limits["lookup"]
+    if poll is None or limits.get("handoff") is None:
+        async with lookup:
+            return await run_in_threadpool(function, *args)
+    borrower = object()
+    retain = False
+    await lookup.acquire_on_behalf_of(borrower)
+    try:
+        value = await run_in_threadpool(function, *args)
+        # Only carry the admission, never a DB handle or result. Keep three
+        # authentication permits free of long status reads during a burst.
+        if value is not None and not limits["request"].available_tokens:
+            try:
+                limits["handoff"].acquire_on_behalf_of_nowait(borrower)
+            except WouldBlock:
+                pass
+            else:
+                poll.append((lookup, limits["handoff"], borrower))
+                retain = True
+        return value
+    finally:
+        if not retain:
+            lookup.release_on_behalf_of(borrower)
 
 
 class _PreviewRequests:
@@ -227,6 +250,13 @@ async def request_slot(request: Request):
     if engine.dialect.name != "postgresql" or path in (
         "/health", "/api/health", "/api/app-info", "/api/auth/login/admission",
     ):
+        yield
+        return
+    if (request.method == "GET" and getattr(request.state, "status_lease", None)
+            and getattr(request.scope.get("route"), "path", None) in (
+                "/api/imports/{import_id}/status", "/api/extension/v1/imports/{iid}",
+                "/api/tasks/{job_id}", "/api/append-imports/{iid}",
+            )):
         yield
         return
     limits = _limits()
