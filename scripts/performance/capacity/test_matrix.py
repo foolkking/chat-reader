@@ -443,6 +443,17 @@ class Contracts(unittest.TestCase):
         self.assertEqual(worker.summary(), {
             "offline_fork_failed_exit": {"count": 3}, "offline_fork_reconciliation_pending": {"count": 1}})
 
+    def test_template_diagnostics_keep_only_exact_classifications_across_a_busy_tail(self):
+        lines = (b"compact_template_unavailable\nworker_template_ready_timeout\n"
+                 b"worker_template_retry_eligible\nworker_template_retry_eligible: not a label\n"
+                 b"worker_template_ready_timeout\n" + b"unrelated\n" * 300)
+        result = run_matrix._scan_log(io.BytesIO(lines))
+        self.assertEqual(result["template_events"], {
+            "compact_template_unavailable": 1, "worker_template_ready_timeout": 2,
+            "worker_template_retry_eligible": 1,
+        })
+        self.assertNotIn("not a label", str(result))
+
     def test_pressure_history_survives_busy_tail_without_persisting_log_content(self):
         row = b"bounded_import_pressure phase=commit point=unit available=1 admitted=2 anon=3 pending=4\n"
         data = run_matrix._scan_log(io.BytesIO(

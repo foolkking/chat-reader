@@ -243,16 +243,26 @@ def adaptive_import_failure(code: str | None, stage: str | None, retryable: bool
     return result
 
 
-def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, object]:
-    """Retain a safe reason across draft/persistence wrappers, never their text."""
-    from app.services.storage.disk_admission import is_storage_full
-
+def import_exception_chain(exc: Exception):
+    """Follow the same bounded chain for retry policy and public error codes."""
     current = exc
     seen: set[int] = set()
     for _ in range(12):
         if id(current) in seen:
             break
         seen.add(id(current))
+        yield current
+        cause = current.__cause__ or current.__context__
+        if not isinstance(cause, Exception):
+            break
+        current = cause
+
+
+def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, object]:
+    """Retain a safe reason across draft/persistence wrappers, never their text."""
+    from app.services.storage.disk_admission import is_storage_full
+
+    for current in import_exception_chain(exc):
         if is_storage_full(current):
             return adaptive_import_failure("IMPORT_STORAGE_FULL", stage, False)
         code = getattr(current, "code", None)
@@ -269,10 +279,6 @@ def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, ob
                 code in {"ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED", "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT", "IMPORT_SCANNER_UNAVAILABLE"},
                 details=getattr(current, "details", None),
             )
-        cause = current.__cause__ or current.__context__
-        if not isinstance(cause, Exception):
-            break
-        current = cause
     return adaptive_import_failure("TASK_FAILED", stage, False)
 
 

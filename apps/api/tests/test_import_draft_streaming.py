@@ -429,3 +429,38 @@ def test_stream_draft_fully_validates_manifest_before_canonical_write(
     assert response.status_code == 400, response.text
     assert not called
     assert client.get("/api/conversations").json() == []
+
+
+def test_positive_but_insufficient_headroom_resumes_the_same_ordinary_commit(client, monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("IMPORT_COMMIT_INLINE", "false")
+    get_settings.cache_clear()
+    response = client.post("/api/imports/preview", files={"files": ("synthetic.json", source(), "application/json")})
+    assert response.status_code == 200
+    iid = uuid.UUID(response.json()["import_id"])
+    root = tmp_path / "storage" / "imports" / str(iid)
+    before = {path.name: path.read_bytes() for path in root.iterdir()}
+    assert before and client.post(f"/api/imports/{iid}/commit").status_code == 202
+    with database() as db:
+        factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+        assert claim_next_import(db) == iid
+        db.commit()
+    with monkeypatch.context() as patch:
+        patch.setattr(uploads, "available_memory_bytes", lambda: 16 * 1024**2)
+        assert process_import(iid, session_factory=factory) is None
+    receipt = client.get(f"/api/tasks/{iid}").json()
+    assert receipt["status"] == "queued" and receipt["resource_wait"]["reason"] == "UPLOAD_MEMORY_PRESSURE"
+    assert receipt["cancellable"] and not receipt["failure"]
+    assert client.get("/api/conversations").json() == []
+    assert {path.name: path.read_bytes() for path in root.iterdir()} == before
+    with database() as db:
+        assert claim_next_import(db) is None
+        row = db.get(ImportRecord, iid)
+        assert row.attempt_count == 0 and row.next_run_at is not None
+        row.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+        assert claim_next_import(db) == iid
+        db.commit()
+    assert process_import(iid, session_factory=factory).conversation_count == 1
+    assert len(client.get("/api/conversations").json()) == 1

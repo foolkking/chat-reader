@@ -949,3 +949,62 @@ def test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_wo
             db.exec_driver_sql(f"DELETE FROM {table} WHERE id=4")
     assert hints == ["offline"]
     engine.dispose()
+
+
+@pytest.mark.parametrize("reason", ["deadline", "eof", "protocol", "exited", "shutdown"])
+def test_template_retry_reason_requires_a_live_process_at_the_original_deadline(monkeypatch, reason):
+    from io import BytesIO
+    from app.workers import offline_template
+
+    clock = [0.0]
+    shutdown = SimpleNamespace(requested=False)
+    process = SimpleNamespace(stdin=BytesIO(), poll=lambda: 1 if reason == "exited" else None)
+    handle = offline_template.WorkerTemplate(process)
+
+    def response(timeout):
+        assert timeout == 0.05
+        clock[0] += 0.5
+        shutdown.requested = reason == "shutdown"
+        return {"eof": b"", "protocol": b"E"}.get(reason)
+
+    monkeypatch.setattr(offline_template, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(handle, "_response", response)
+    assert not handle.prepare(shutdown)
+    assert process.stdin.getvalue() == b"S"
+    assert clock[0] == (5 if reason in {"deadline", "exited"} else 0.5)
+    assert (handle.state == "timed_out") is (reason == "deadline")
+    with pytest.raises(RuntimeError):
+        handle.activate("job", uuid.uuid4(), uuid.uuid4())
+
+
+@pytest.mark.parametrize("reason", ["timeout", "repeated", "protocol", "pending"])
+def test_template_recovery_needs_one_fenced_fallback_and_never_replays_work(monkeypatch, reason):
+    loop, template = _compact_loop(monkeypatch, jobs=4)
+    identities = list(loop.jobs)
+    attempts = []
+    ready = template.ready_for_claim
+
+    def prepare(self, shutdown):
+        if self.ready:
+            return ready(self, shutdown)
+        attempts.append(loop.completed)
+        if len(attempts) == 1 or reason == "repeated":
+            self.state = "starting" if reason == "protocol" else "timed_out"
+            return False
+        assert loop.events.count(("reconcile",)) > loop.completed
+        return ready(self, shutdown)
+
+    def supervise(child, token, reporter, shutdown):
+        loop.supervise(child, token, reporter, shutdown)
+        if reason == "pending" and loop.completed == 1:
+            child.returncode = 2
+
+    monkeypatch.setattr(template, "ready_for_claim", prepare)
+    monkeypatch.setattr(supervisor, "prepare_execution_child", lambda _: SimpleNamespace(activate=loop.spawn))
+    monkeypatch.setattr(supervisor, "supervise", supervise)
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", loop.completed == 4)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert attempts == {"timeout": [0, 1, 2, 3], "repeated": [0, 1], "protocol": [0], "pending": [0, 2, 3]}[reason]
+    assert [e[1] for e in loop.events if e[0] == "claim"] == identities
+    assert [e[1] for e in loop.events if e[0] == "child_exited"] == [i[1] for i in identities]
+    assert loop.completed == 4 and not loop.held and not loop.wait_count

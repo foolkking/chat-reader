@@ -128,6 +128,11 @@ def test_markdown_repair_creates_versions_rebuilds_indexes_and_is_idempotent(cli
         assert current.created_by == "system"
         assert current.display_text.startswith("### Markdown answer")
         assert [block["block_type"] for block in current.blocks] == ["heading", "paragraph", "code"]
+        assert current.blocks == [
+            {"block_index": row.block_index, "block_type": row.block_type, "plain_text": row.plain_text,
+             "data": row.data, "char_count": row.char_count}
+            for row in sorted(current.render_blocks, key=lambda row: row.block_index)
+        ]
         db.refresh(annotation)
         assert annotation.message_version_id == current.id
         assert annotation.anchor_status == "remapped"

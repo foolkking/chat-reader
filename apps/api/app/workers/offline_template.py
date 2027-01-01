@@ -102,6 +102,11 @@ class WorkerTemplate:
                     break
                 self.state = "ready"
                 return True
+        else:
+            # Only the deadline of a still-live process is transient. A bad
+            # reply, EOF or shutdown must not authorize another preparation.
+            if not shutdown.requested and self.process.poll() is None:
+                self.state = "timed_out"
         return False
 
     def ready_for_claim(self, shutdown):

@@ -161,7 +161,9 @@ class SmallImportBudget:
                     self.stage, "final" if finishing else "unit", available,
                     self.admitted_anon, process_anonymous_memory_bytes(), pending_file_write_bytes(),
                 )
-            error = uploads._memory_pressure_error()
+            error = uploads._memory_pressure_error(
+                unavailable=available is None or available <= 0 or (not self.streaming and resident is None),
+            )
             error.stage = self.stage
             raise error
         # Only the legacy small-ZIP lane materializes whole bodies. Bounded
@@ -413,7 +415,7 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, 
     if compact:
         available = uploads.available_memory_bytes(streaming=True)
         if available is None:
-            raise uploads._memory_pressure_error()
+            raise uploads._memory_pressure_error(unavailable=True)
         if available < reserve + 8 * MIB:
             _release_idle_heap()
         if preview:
@@ -447,7 +449,7 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, 
             from app.services.execution_control import executor_initial_anon
             measured = process_anonymous_memory_bytes()
             if measured is None:
-                raise uploads._memory_pressure_error()
+                raise uploads._memory_pressure_error(unavailable=True)
             if not preview:
                 initial = executor_initial_anon()
                 admitted = min(measured, initial) if initial is not None else measured
@@ -546,7 +548,7 @@ def analysis_unit(record, artifacts):
 def adaptive_reserve_bytes() -> int:
     total = effective_total_memory_bytes()
     if total is None:
-        raise uploads._memory_pressure_error()
+        raise uploads._memory_pressure_error(unavailable=True)
     return min(512 * MIB, max(128 * MIB, total // 8))
 
 

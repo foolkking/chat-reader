@@ -790,6 +790,8 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     template = None
     previous_offline = False
     template_unavailable = False
+    retry_after_execution = False
+    next_template_retry = 0.0
     standby_ready_at = None
     reporter_started = False
     resource_retry_seconds = 0.0
@@ -811,9 +813,17 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
             prepared.close()
             prepared = None
 
+    def preparation_failed():
+        nonlocal template_unavailable, retry_after_execution
+        retry_after_execution = getattr(template, "state", None) == "timed_out"
+        template_unavailable = True
+        retire_idle()
+        if retry_after_execution:
+            logger.warning("worker_template_ready_timeout")
+
     def prepare_compact(due):
         """Only the first healthy election prewarms an empty queue."""
-        nonlocal template, template_unavailable, standby_ready_at
+        nonlocal template, standby_ready_at
         if not _room_for_standby(running=template is not None):
             retire_idle()
             return
@@ -826,8 +836,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
             from app.workers.offline_template import WorkerTemplate
             template = WorkerTemplate(spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0)))
         if not template.ready_for_claim(shutdown):
-            retire_idle()
-            template_unavailable = True
+            preparation_failed()
             if not shutdown.requested:
                 logger.warning("compact_template_unavailable")
         elif not _room_for_standby(running=True):
@@ -937,8 +946,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                     retire_idle()
                                     template = OfflineTemplate(spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
                                 if not template.prepare(shutdown):
-                                    retire_idle()
-                                    template_unavailable = True
+                                    preparation_failed()
                                     logger.warning("offline_template_unavailable")
                                 elif not _can_prepare_offline(running=True):
                                     retire_idle()
@@ -1048,6 +1056,16 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             prepared = _start_windows_handoff()
                         (supervise_pair if parallel and not guarded else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
+                        # Cold execution remains the fallback. Do not retry an
+                        # identity or loop on an empty queue. A clean exit can
+                        # re-enable preparation on the next fenced election.
+                        if (retry_after_execution and child.returncode == 0
+                                and not shutdown.requested and not reporter.superseded
+                                and last_execution_exit_at >= next_template_retry):
+                            template_unavailable = False
+                            retry_after_execution = False
+                            next_template_retry = last_execution_exit_at + 60
+                            logger.warning("worker_template_retry_eligible")
                         previous_offline = offline and child.returncode == 0
                         if windows_handoff and prepared is not None:
                             if (not previous_offline or reporter.superseded or shutdown.requested

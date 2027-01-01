@@ -1255,12 +1255,12 @@
     },
     "tests/test_exporter_markdown_repair.py": {
       "previous_source_lf_sha256": "9864a965ab050897302acc1bb359e87179a90e9b145689851fe11a4fafa93631",
-      "source_lf_sha256": "034134e756dbce48c8885b31436928a6ff020f0a816ff755f1a712ce56a7497f",
+      "source_lf_sha256": "ad87b2d88fe9a8f3e1379b28c8f35c8f482dc9ca3ca0bf679ba5da9a3c2df002",
       "nodeids": [
         "tests/test_exporter_markdown_repair.py::test_markdown_repair_creates_versions_rebuilds_indexes_and_is_idempotent",
         "tests/test_exporter_markdown_repair.py::test_markdown_repair_skips_manual_current_versions"
       ],
-      "reason": "Seed the pre-retirement source pair for the historical markdown repair command."
+      "reason": "Seed the pre-retirement source pair for the historical markdown repair command. Compare the repair snapshot with every canonical block in order."
     },
     "tests/test_offline_annotations_api.py": {
       "previous_source_lf_sha256": "2a9c8757cba93b4c4c5545aab4e955841aa9099ff59230116061318af1ae13aa",
@@ -1482,6 +1482,15 @@
         "tests/test_personal_restore_postgres.py::test_restore_receipt_migration_round_trip"
       ],
       "reason": "Read restored current and previous block IDs and nested references from a new PostgreSQL session. Retain all existing assertions and cases."
+    },
+    "tests/test_context_export_options.py": {
+      "previous_source_lf_sha256": "c396fae038afe3ef43b36dd3c25123fd728506c3e75d4c5822c905f23a0b9e7f",
+      "source_lf_sha256": "a02482e628e83041df08ab26eafb286a23e512ecd5a79822dc5e7fcec3a077d4",
+      "nodeids": [
+        "tests/test_context_export_options.py::test_metadata_only_retains_attachment_identity_without_bytes",
+        "tests/test_context_export_options.py::test_context_options_reach_worker_and_changed_idempotency_is_rejected"
+      ],
+      "reason": "Require unknown status to withhold bytes, then check the canonical available reference in both modes and verify the exact included payload."
     }
   },
   "settings_fixture_revisions": {
@@ -3158,7 +3167,7 @@
     },
     "tests/test_import_draft_streaming.py": {
       "previous_source_lf_sha256": "5e36e57491dd0a4e6e22375563e5f22dcdd8e4c94b3f489c9706d4bfe66c90e1",
-      "source_lf_sha256": "33741f81a73b745b15aecaa403017012d6d792cd7e505d3e906d2e7c1a673e7a",
+      "source_lf_sha256": "4875086c07c0e9ba01beac89b782e7f1e565731e6d30454a258005e187337d39",
       "previous_nodeids": [
         "tests/test_import_draft_streaming.py::test_draft_writer_consumes_a_generator_without_retaining_previous_conversations",
         "tests/test_import_draft_streaming.py::test_draft_retention_probe_does_not_collect_already_released_conversations",
@@ -3194,16 +3203,18 @@
         "tests/test_import_draft_streaming.py::test_canonical_import_worker_does_not_expose_persistence_exception_text[sql]",
         "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[count]",
         "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[unknown-field]",
-        "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[duplicate-key]"
+        "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[duplicate-key]",
+        "tests/test_import_draft_streaming.py::test_positive_but_insufficient_headroom_resumes_the_same_ordinary_commit"
       ],
       "added_nodeids": [
         "tests/test_import_draft_streaming.py::test_superseded_stream_draft_cleanup_includes_indexes_and_text_sidecars[1]",
         "tests/test_import_draft_streaming.py::test_superseded_stream_draft_cleanup_includes_indexes_and_text_sidecars[1200]",
         "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[count]",
         "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[unknown-field]",
-        "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[duplicate-key]"
+        "tests/test_import_draft_streaming.py::test_stream_draft_fully_validates_manifest_before_canonical_write[duplicate-key]",
+        "tests/test_import_draft_streaming.py::test_positive_but_insufficient_headroom_resumes_the_same_ordinary_commit"
       ],
-      "reason": "Exercise v2 disk-backed draft rollback, manifest validation, and superseded index/sidecar cleanup; preserve all prior node IDs and order."
+      "reason": "Exercise v2 disk-backed draft rollback, manifest validation, and superseded index/sidecar cleanup; preserve all prior node IDs and order. Verify a positive but insufficient memory sample keeps the staged commit queued and resumes it exactly once after recovery."
     },
     "tests/test_import_preview_api.py": {
       "previous_source_lf_sha256": "5ff037c26ffc77ac65aa230cc2dc6d4321c70e2e1c2537ac4303ae08ab15d90e",
@@ -4782,7 +4793,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "1a52ddbec82e255adf21eaa82fcb457da38aac0a1be4e86b738e3e03beefe355",
+      "source_lf_sha256": "74ff3b2114785d5ebb7f0bb763efe2a203e2b1de1fe81de3f2241bb9e206c1bf",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4855,7 +4866,16 @@
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]",
-        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work"
+        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[deadline]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[eof]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[protocol]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[exited]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[shutdown]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[timeout]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[repeated]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[protocol]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[pending]"
       ],
       "added_nodeids": [
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
@@ -4893,9 +4913,18 @@
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[empty]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[maintenance]",
         "tests/test_worker_supervisor.py::test_idle_probe_never_grants_a_claim_or_delays_maintenance[heartbeat]",
-        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work"
+        "tests/test_worker_supervisor.py::test_mixed_queue_keeps_general_template_without_claiming_or_deferring_due_work",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[deadline]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[eof]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[protocol]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[exited]",
+        "tests/test_worker_supervisor.py::test_template_retry_reason_requires_a_live_process_at_the_original_deadline[shutdown]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[timeout]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[repeated]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[protocol]",
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[pending]"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work. Check the mixed-queue template hint without selecting or changing the claimed task."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work. Check the mixed-queue template hint without selecting or changing the claimed task. Require an actual readiness deadline, a successful fenced execution and cooldown before reusing template preparation."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",

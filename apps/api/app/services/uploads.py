@@ -37,6 +37,10 @@ class UploadLimitError(ValueError):
         self.status_code = status_code
 
 
+class NoUploadHeadroom(UploadLimitError):
+    """The admission probe found no usable headroom, or could not measure it."""
+
+
 _analysis_slots: threading.BoundedSemaphore | None = None
 _analysis_slot_count: int | None = None
 _staging_slots: threading.BoundedSemaphore | None = None
@@ -210,7 +214,7 @@ def bounded_analysis_admission_sync(
                 if serial_streaming:
                     available = available_memory_bytes(streaming=True)
                     if available is None or available < required_memory:
-                        raise _memory_pressure_error()
+                        raise _memory_pressure_error(unavailable=available is None or available <= 0)
                 elif not _memory_is_available(required_memory):
                     raise _memory_pressure_error()
                 yield
@@ -371,11 +375,13 @@ def _memory_is_available(required_bytes: int) -> bool:
         logging.getLogger(__name__).warning(
             "bounded_import_admission available=%s required=%s", available, required_bytes,
         )
+    if available is None or available <= 0:
+        raise _memory_pressure_error(unavailable=True)
     return False
 
 
-def _memory_pressure_error() -> UploadLimitError:
-    return UploadLimitError(
+def _memory_pressure_error(*, unavailable: bool = False) -> UploadLimitError:
+    return (NoUploadHeadroom if unavailable else UploadLimitError)(
         "UPLOAD_MEMORY_PRESSURE",
         "There is not enough memory headroom to safely analyze this upload. Reduce the file size or split the batch, then retry.",
         status_code=429,

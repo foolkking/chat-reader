@@ -1213,7 +1213,14 @@ def _persist_version(
         version_number=version_number,
         plain_text=plain,
         display_text=text,
-        blocks=[],
+        # The legacy paired-export repair also exposes a self-contained
+        # version snapshot. Build it from the same parse as RenderBlock.
+        # All normal edits and attachment repairs keep a single projection.
+        blocks=[
+            {"block_index": index, "block_type": block.block_type, "plain_text": block.plain_text,
+             "data": block.data, "char_count": block.char_count}
+            for index, block in enumerate(block_drafts)
+        ] if created_by == "system" and edit_type == "import_markdown_repair" else [],
         edit_type=edit_type,
         edit_reason=edit_reason,
         created_by=created_by,

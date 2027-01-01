@@ -24,6 +24,15 @@ def test_metadata_only_retains_attachment_identity_without_bytes(archive_db, tmp
     message = archive_db.query(Message).filter_by(conversation_id=conversations[0].id).one()
     archive_db.add(MessageVersionAttachment(message_version_id=message.current_version_id, attachment_id=attachment.id))
     archive_db.commit()
+    # An unrecognized reference status must not grant access to a clean object.
+    blocked = create_context_package(archive_db, conversation_id=conversations[0].id, job_id=uuid.uuid4(),
+        scope_kind='full_conversation', start_message_id=None, output_directory=tmp_path / 'packages',
+        record_artifact=False, include_attachments=True, subject_key=str(users[0].id))
+    with zipfile.ZipFile(blocked.storage_uri) as archive:
+        assert not any(path.startswith('assets/') for path in archive.namelist())
+        assert json.loads(archive.read('manifest.json'))['attachments']['missing_object_count'] == 1
+    attachment.status = 'available'
+    archive_db.commit()
     fingerprints = []
     for include in (True, False):
         artifact = create_context_package(archive_db, conversation_id=conversations[0].id, job_id=uuid.uuid4(),
@@ -33,6 +42,8 @@ def test_metadata_only_retains_attachment_identity_without_bytes(archive_db, tmp
             manifest = json.loads(archive.read('manifest.json'))
             objects = [path for path in archive.namelist() if path.startswith('assets/')]
             assert len(objects) == (1 if include else 0)
+            if include:
+                assert archive.read(objects[0]) == b'synthetic attachment'
             assert manifest['attachments']['requested'] is include
             assert manifest['attachments']['omitted_object_count'] == (0 if include else 1)
             assert manifest['attachments']['missing_object_count'] == 0

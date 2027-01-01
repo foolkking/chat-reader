@@ -94,7 +94,17 @@ def defer_resource(row, record, exc, *, stage):
     if record.source_profile != "adaptive_json_markdown":
         from app.services.adaptive_import.reentry import ordinary_commit_can_wait
 
-        if row is not record or stage != "commit" or not ordinary_commit_can_wait(record):
+        if row is not record or stage != "commit":
+            return False
+        if failure["code"] == "UPLOAD_MEMORY_PRESSURE":
+            from app.services.task_errors import import_exception_chain
+            from app.services.uploads import NoUploadHeadroom
+
+            # Keep the original admission result through draft wrappers. A
+            # second probe after rollback could misclassify this attempt.
+            if any(isinstance(error, NoUploadHeadroom) for error in import_exception_chain(exc)):
+                return False
+        if not ordinary_commit_can_wait(record):
             return False
     field = "analysis_summary" if row is record else "result"
     wait = _queue_wait(row, field, failure["code"], datetime.now(timezone.utc))
