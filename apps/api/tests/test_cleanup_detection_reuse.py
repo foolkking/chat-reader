@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import content_cleanup as cleanup
+from app.services import cleanup_markdown, content_cleanup as cleanup
 
 
 def revision(value, *, mode="NORMALIZED", case_sensitive=False, boundary="ANYWHERE"):
@@ -484,14 +484,14 @@ def test_gfm_text_node_partitioning_reuses_decoding_and_html_closers(
 def test_gfm_protocol_slash_origin_precheck_avoids_unnecessary_shadows(
     monkeypatch, record_property, count, kind,
 ):
-    original = cleanup._markdown_text_shadow
+    original = cleanup_markdown._markdown_text_shadow
     calls = []
 
     def measured(text, start, end):
         calls.append((start, end))
         return original(text, start, end)
 
-    monkeypatch.setattr(cleanup, "_markdown_text_shadow", measured)
+    monkeypatch.setattr(cleanup_markdown, "_markdown_text_shadow", measured)
     if kind == "mixed_url_and_entities":
         prefix = "Retain ["
         url = "h&#116;tps://NOISE.links.test"

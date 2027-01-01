@@ -364,7 +364,7 @@ def merge_messages(
     *,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> MessageMergeResult:
-    from app.services.editing.organize_conversation import live_selections, remap_selections
+    from app.services.editing.merge_references import live_selections, remap_selections
     from app.services.feature_policies import check_merge_count
 
     if len(message_ids) < 2:
@@ -502,7 +502,7 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
         absorbed.delete_reason = f"merged into {survivor.id}"
         absorbed_ids.append(absorbed.id)
 
-    from app.services.editing.organize_conversation import move_group_references
+    from app.services.editing.merge_references import move_group_references
     move_group_references(db, ordered_messages, versions, merged_version, include_survivor=organize)
     _write_event(
         db=db,

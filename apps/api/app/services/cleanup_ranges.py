@@ -51,7 +51,8 @@ def range_edit_token(row: ContentCleanupOccurrence) -> str:
 def save_ranges(db: Session, scan_id: uuid.UUID, occurrence_id: uuid.UUID, *,
                 base_edit_token: str, ranges: list[dict[str, int]] | None) -> None:
     from app.models.import_record import utc_now
-    from app.services.content_cleanup import _MessageValidation, source_fingerprint
+    from app.services.content_cleanup import _MessageValidation
+    from app.services.cleanup_normalization import source_fingerprint
 
     scan = db.query(ContentCleanupScan).filter_by(id=scan_id).populate_existing().with_for_update().one_or_none()
     if scan is None or scan.status != "READY":

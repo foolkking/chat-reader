@@ -15,6 +15,13 @@ from app.services.cleanup_rule_identity import MATCH_FIELDS, configuration_diges
 from app.services.ownership import OwnershipScope
 
 
+def validate_literal_rule(value: str, matcher_mode: str) -> None:
+    if not value or not value.strip() or len(value) > 500:
+        raise ValueError("Noise rule text must contain 1-500 characters.")
+    if matcher_mode == "APPROXIMATE" and len(value) < 6:
+        raise ValueError("Approximate noise rules require at least 6 characters.")
+
+
 def canonical_rule_id(db: Session, rule_id: uuid.UUID) -> uuid.UUID:
     seen = set()
     while rule_id not in seen:
@@ -163,7 +170,6 @@ def _configuration_lock(db: Session, digest: str) -> None:
 
 
 def learn_literal(db: Session, scope: OwnershipScope, *, name: str, match_value: str, **options) -> tuple[Rule, Revision]:
-    from app.services.content_cleanup import validate_literal_rule
     config = literal_configuration(match_value, **options)
     validate_literal_rule(config["match_value"], config["matcher_mode"])
     if not name.strip():
@@ -187,7 +193,6 @@ def learn_literal(db: Session, scope: OwnershipScope, *, name: str, match_value:
 
 
 def update_personal_rule(db: Session, scope: OwnershipScope, rule_id: uuid.UUID, changes: dict) -> tuple[Rule, Revision]:
-    from app.services.content_cleanup import validate_literal_rule
     canonical = canonical_rule_id(db, rule_id)
     rule, revision, preference = _locked_current_rule(db, scope, canonical)
     if rule.kind == "BUILTIN" and set(changes) - {"status", "base_edit_token"}:
@@ -297,7 +302,6 @@ def withdraw_rule(db: Session, rule_id: uuid.UUID, base_publication_token: str |
 
 
 def publish_rule(db: Session, rule_id: uuid.UUID, revision_id: uuid.UUID, actor_id: uuid.UUID, name: str, base_publication_token: str | None = None) -> Publication:
-    from app.services.content_cleanup import validate_literal_rule
     rule, publication = _locked_publication(db, rule_id, base_publication_token)
     canonical = rule.id
     revision = db.get(Revision, revision_id)

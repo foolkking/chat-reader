@@ -67,7 +67,7 @@ def is_ignored(digests: set[str], revision_id, role: str, source: str, start: in
 
 
 def _exception_candidate(db: Session, scope: OwnershipScope, scan_id: uuid.UUID, occurrence_id: uuid.UUID):
-    from app.services.content_cleanup import source_fingerprint
+    from app.services.cleanup_normalization import source_fingerprint
     scan = db.query(Scan).filter(Scan.id == scan_id, scope.predicate(Scan)).with_for_update().first()
     if scan is None:
         raise LookupError("Noise scan not found.")

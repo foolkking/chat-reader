@@ -114,7 +114,7 @@ def decide_filter(db: Session, scan_id: uuid.UUID, *, decision: str, rule_id=Non
 
 
 def preview_token(db: Session, scan_id: uuid.UUID) -> str:
-    from app.services.content_cleanup import source_fingerprint
+    from app.services.cleanup_normalization import source_fingerprint
     digest = hashlib.sha256(str(scan_id).encode())
     selected_versions = db.query(Occurrence.message_version_id).filter(Occurrence.scan_id == scan_id, Occurrence.decision == "DELETE")
     for version_id, source in db.query(MessageVersion.id, MessageVersion.display_text).filter(

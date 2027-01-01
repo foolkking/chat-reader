@@ -1,7 +1,13 @@
 """Full normalization keys with provenance; never normalize canonical source."""
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
+import hashlib
 import unicodedata
+
+
+def source_fingerprint(text: str) -> str:
+    """Exact source bytes: canonical content hashes normalize offset-sensitive whitespace."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class _CompactSpans(Sequence[tuple[int, int]]):

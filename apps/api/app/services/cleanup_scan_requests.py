@@ -118,7 +118,8 @@ def owned_original(db: Session, scope: OwnershipScope, scan_id: uuid.UUID) -> Co
 
 
 def queue_rescan(db: Session, scope: OwnershipScope, scan_id: uuid.UUID, request_id: uuid.UUID | None = None):
-    from app.services.content_cleanup import create_scan, source_fingerprint
+    from app.services.content_cleanup import create_scan
+    from app.services.cleanup_normalization import source_fingerprint
     if request_id is not None:
         _lock_request(db, scope, _request_key(request_id, scan_id))
         existing = find_request(db, scope, request_id, scan_id)
