@@ -1,0 +1,85 @@
+name: Isolated program cutover rehearsal
+on:
+  push:
+    branches: ['codex/core-program-lab-*']
+permissions:
+  contents: read
+jobs:
+  image-preparation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHON_BASE_IMAGE: public.ecr.aws/docker/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce
+      NODE_BASE_IMAGE: public.ecr.aws/docker/library/node:22.13.1-alpine@sha256:e2b39f7b64281324929257d0f8004fb6cb4bf0fdfb9aa8cedb235a766aec31da
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - name: Require a disposable hosted environment and a clean checkout
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          driver: docker
+
+      - name: Prepare pinned image bases with official-source fallback
+        run: bash scripts/ci/image-base-sources.sh
+
+      - name: Record image build metadata
+        run: echo "IMAGE_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Build API and worker image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --build-arg PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE}" \
+            --build-arg BUILD_REVISION="${GITHUB_SHA}" \
+            --label org.opencontainers.image.created="${IMAGE_BUILD_TIME}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.opencontainers.image.source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --tag chat-reader-api:${GITHUB_SHA} apps/api
+          docker tag chat-reader-api:${GITHUB_SHA} chat-reader-import-worker:${GITHUB_SHA}
+          docker tag chat-reader-api:${GITHUB_SHA} chat-reader-migrate:${GITHUB_SHA}
+
+      - name: Build Web image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --build-arg NODE_BASE_IMAGE="${NODE_BASE_IMAGE}" \
+            --file apps/web/Dockerfile \
+            --build-arg API_INTERNAL_URL=http://api:8000 \
+            --build-arg BUILD_REVISION="${GITHUB_SHA}" \
+            --build-arg COMPLEX_ATTACHMENT_PREVIEW_ENABLED=false \
+            --build-arg WEB_BUILD_HEAP_MB=2048 \
+            --label org.opencontainers.image.created="${IMAGE_BUILD_TIME}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.opencontainers.image.source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --tag chat-reader-web:${GITHUB_SHA} \
+            .
+
+      - name: Inspect release images
+        run: bash scripts/inspect-release-images.sh "${GITHUB_SHA}"
+
+      - name: Assemble a local-only test archive
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/verified-release"
+          set -euo pipefail
+          docker save \
+            chat-reader-api:${GITHUB_SHA} \
+            chat-reader-import-worker:${GITHUB_SHA} \
+            chat-reader-migrate:${GITHUB_SHA} \
+            chat-reader-web:${GITHUB_SHA} \
+            | gzip -1 > "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz"
+          sha256sum "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz"
+      - name: Test real program updates and rollbacks in the synthetic host
+        run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" "$GITHUB_SHA" program
+      - name: Keep only aggregate validation metrics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: program-samples-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/program-samples/samples.json
+          if-no-files-found: warn
+          retention-days: 7
