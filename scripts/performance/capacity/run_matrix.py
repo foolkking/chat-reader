@@ -554,7 +554,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 result["archive_elapsed_s"] = round(time.monotonic() - run.start, 4)
                 archive_followup(client, truth)
         else:
-            user_workload(client, result)
+            actors = user_workload(client, result)
         run.guard()
         final = client.sample_database()
         result["wal_bytes"] = final["wal_position"] - initial["wal_position"]
@@ -581,6 +581,11 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 verify_compact_web(run, result, client.sample_database(), "post_drain_web_return")
             else:
                 run.require_services("service_exit")
+        if os.environ.get('GITHUB_REF','').startswith(('refs/heads/codex/core-burst-compact-256-flow-', 'refs/heads/codex/core-burst-512-flow-')):
+            from simultaneous import continuous, exercise
+            check(operation_burst and operations and compact and user_workload is exercise and tier in (256,512), 'continued.mode')
+            continuous(run,actors,result)
+            verify_compact_web(run,result,client.sample_database(),'continued_web_return')
         result["status"] = "passed"
     except Exception as error:
         result.update(error_info(error))

@@ -135,7 +135,92 @@ def exercise(admin, result, *, expanded=False):
         admin.sample_database()
     _stage(run, users, result, "verify", lambda _: check_access)
     _stage(run, users, result, "reopen", lambda _: reopen)
+    return users
 
 
 def expand(admin, result):
     exercise(admin, result, expanded=True)
+
+
+def continuous(run, users, result):
+    # Additional measurements only. The original five rounds, all verification,
+    # sign-out, drain and full Web return must have completed first.
+    from copy import copy
+    from operations import CLIENT, CONVERSATIONS, create, fields, pair, uid, window
+    from peer_operations import PAYLOAD, expected_bytes
+    from queue_snapshot import drain
+    check(result['completed_rounds'] == 5 and result['target_users'] == len(users), 'continued.precondition')
+    roles=rotation()
+    loops={256:6,512:2}[run.tier]
+    extra=result['continued']=dict(scenarios={}, accounts=len(users), loops=loops)
+    def restart(u,s):
+        u.admission(s)
+        u.history=[copy(u)]
+        u.device,u.headers,u.project=pair(u.client,u.owner,continuous=True)
+    def refresh(u):
+        if time.monotonic() < u.device.refresh_at: return
+        header={'Origin':u.headers['Origin']}
+        grant=u.device.get(EXT+'/token','POST',headers=header,data=dict(client=CLIENT,refresh=u.device.refresh_live))
+        check(not u.device.session and grant['user_id']==u.owner,'continued.identity')
+        u.device.refresh_live=grant['refresh_token']
+        u.device.refresh_at=time.monotonic()+420
+        u.headers['Authorization']='Bearer '+grant['access_token']
+    def nonstop(u,s):
+        for cycle in range(loops):
+            u.failed_operation='new_private_content'
+            u.marker=f'continuation{u.index:06d}run{cycle:04d}'
+            u.bodies=[u.marker+' question',u.marker+' answer']
+            u.original=u.bodies.copy()
+            u.suffix=[u.marker+' more',u.marker+' done']
+            u.cid=create(u.client,'Synthetic',u.original)
+            u.route=CONVERSATIONS+'/'+u.cid
+            u.ids=[str(uid(m['id'])) for m in window(u.client,u.cid,u.original)]
+            u.source=create(u.client,'Source',u.suffix)
+            u.target=create(u.client,'Target',u.original)
+            for i in range(len(roles)):
+                action=roles[(u.index+i+cycle)%len(roles)]
+                u.failed_operation=action.__name__
+                stamp=time.monotonic()
+                token=request_observer.set(Activity(s,u.index,u.failed_operation))
+                try:
+                    refresh(u)
+                    action(u,s)
+                    s.observe(action.__name__,u.index,time.monotonic()-stamp)
+                finally:
+                    request_observer.reset(token)
+            u.history.append(copy(u))
+            s.run.log('cycle_complete',participant=u.index,cycle=cycle)
+    def recheck(u,s):
+        u.session(s)
+        expected={};total=0
+        for h in u.history:
+            expected.update({h.cid:h.bodies,h.source:h.suffix,h.target:h.original+h.suffix,h.imported:h.import_text,h.captured:h.plugin_text})
+            total+=expected_bytes(h)
+            check(raw(u.client,f'/api/attachments/{h.asset}/content')==PAYLOAD,'continued.asset')
+            for cid in (h.captured,h.imported):
+                fields(u.client.get(f'{CONVERSATIONS}/{cid}'),dict(project_id=h.project),'continued.project')
+        check(len(expected)==5*(loops+1) and {r['id']for r in u.client.get(CONVERSATIONS)}==set(expected),'continued.library')
+        for cid,texts in expected.items(): window(u.client,cid,texts)
+        other=s.users[(u.index+1)%len(users)]
+        raw(u.client,other.route,status=404)
+        raw(u.client,other.route+'/reading-position','PUT',status=404,data=dict(message_id=other.ids[0],block_index=0,scroll_offset=1,anchor_data={}))
+        for actor in other.history:
+            raw(u.client,f'/api/attachments/{actor.asset}/content',status=404)
+            raw(u.client,actor.append_url,status=404)
+        refresh(u)
+        raw(u.device,other.plugin_url,headers=u.headers,status=404)
+        usage=u.client.get('/api/me/storage')
+        fields(usage['breakdown'],dict(messages=total,attachments=len(PAYLOAD)),'continued.breakdown')
+        check(usage['used_bytes']==total+len(PAYLOAD),'continued.total')
+        raw(u.device,EXT+'/device','DELETE',headers=u.headers,status=204)
+        raw(u.device,EXT+'/catalog',headers=u.headers,status=401)
+        logout_and_replay(u)
+    _stage(run,users,extra,'reauthorize',lambda _:restart)
+    row=_stage(run,users,extra,'continuous',lambda _:nonstop)
+    for role in roles: check(row['timings'][role.__name__]['n']==loops*len(users),'continued.roles')
+    _stage(run,users,extra,'recheck',lambda _:recheck)
+    expected=dict(target_users=(loops+1)*len(users))
+    with run.stage('continued_drain'):
+        drain(run,expected)
+    extra['expected_tasks_per_kind']=expected['target_users']
+    extra['queue_drain']=expected['queue_drain']
