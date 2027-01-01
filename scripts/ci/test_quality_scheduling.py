@@ -136,7 +136,23 @@ class QualitySchedulingTests(unittest.TestCase):
         active = extend_coverage(copy.deepcopy(base), copy.deepcopy(extension))
         self.assertEqual(active["web"]["assignment"][name], 2)
         self.assertEqual(active["web"]["weights_ms"][name], 450000)
-        self.assertEqual(active["web"]["estimated_work_ms"], [600000, 1303000, 852000])
+        historical = copy.deepcopy(extension)
+        historical["web_assignment_revisions"] = {name: revision}
+        before = extend_coverage(copy.deepcopy(base), historical)["web"]
+        self.assertEqual(before["estimated_work_ms"], [600000, 1303000, 852000])
+        moved = {gate: entry for gate, entry in extension["web_assignment_revisions"].items() if gate != name}
+        self.assertEqual(len(moved), 4)
+        projected = [1229, 1455, 1247]
+        for gate, entry in moved.items():
+            self.assertEqual((entry["run_id"], entry["job_id"]), (52585807289, 162714279097))
+            self.assertEqual(before["assignment"][gate], 2)
+            self.assertEqual(entry["previous_shard"], 2)
+            self.assertIn(entry["shard"], (1, 3))
+            self.assertEqual(active["web"]["assignment"][gate], entry["shard"])
+            projected[1] -= entry["duration_ms"] / 1000
+            projected[entry["shard"] - 1] += entry["duration_ms"] / 1000
+        self.assertEqual(projected, [1293, 1331, 1307])
+        self.assertEqual(active["web"]["estimated_work_ms"], [664000, 1191000, 912000])
         self.assertEqual(active["web"]["gate_groups"], base["web"]["gate_groups"])
 
         for mutate in (

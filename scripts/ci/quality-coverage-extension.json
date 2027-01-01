@@ -10,6 +10,38 @@
       "run_id": 49967427771,
       "job_id": 154017203892,
       "duration_ms": 450000
+    },
+    "Image size commit, recovery and responsive controls": {
+      "previous_shard": 2,
+      "shard": 3,
+      "reason": "Move this independent browser fixture intact. Measured Web jobs took 1229, 1455 and 1247 seconds. Moving four fixtures projects 1293, 1331 and 1307 seconds.",
+      "run_id": 52585807289,
+      "job_id": 162714279097,
+      "duration_ms": 21000
+    },
+    "Cross-device reading handoff and conflict recovery": {
+      "previous_shard": 2,
+      "shard": 3,
+      "reason": "Move this independent browser fixture intact. Measured Web jobs took 1229, 1455 and 1247 seconds. Moving four fixtures projects 1293, 1331 and 1307 seconds.",
+      "run_id": 52585807289,
+      "job_id": 162714279097,
+      "duration_ms": 14000
+    },
+    "Export option continuity and unknown-result recovery": {
+      "previous_shard": 2,
+      "shard": 3,
+      "reason": "Move this independent browser fixture intact. Measured Web jobs took 1229, 1455 and 1247 seconds. Moving four fixtures projects 1293, 1331 and 1307 seconds.",
+      "run_id": 52585807289,
+      "job_id": 162714279097,
+      "duration_ms": 25000
+    },
+    "Source save snapshots, receipts and real editor transactions": {
+      "previous_shard": 2,
+      "shard": 1,
+      "reason": "Move this independent browser fixture intact. Measured Web jobs took 1229, 1455 and 1247 seconds. Moving four fixtures projects 1293, 1331 and 1307 seconds.",
+      "run_id": 52585807289,
+      "job_id": 162714279097,
+      "duration_ms": 64000
     }
   },
   "api": {

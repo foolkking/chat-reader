@@ -187,7 +187,7 @@ jobs:
         run: node scripts/ux/attachment-modal-browser.mjs
 
       - name: Image size commit, recovery and responsive controls
-        if: ${{ inputs.shard == 2 }}
+        if: ${{ inputs.shard == 3 }}
         env:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/image-scale-slider-browser.mjs
@@ -199,7 +199,7 @@ jobs:
         run: node scripts/ux/reader-interaction-browser.mjs
 
       - name: Cross-device reading handoff and conflict recovery
-        if: ${{ inputs.shard == 2 }}
+        if: ${{ inputs.shard == 3 }}
         env:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/reading-position-browser.mjs
@@ -252,7 +252,7 @@ jobs:
         run: node scripts/ux/offline-recovery-browser.mjs
 
       - name: Export option continuity and unknown-result recovery
-        if: ${{ inputs.shard == 2 }}
+        if: ${{ inputs.shard == 3 }}
         env:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/export-recovery-browser.mjs
@@ -264,7 +264,7 @@ jobs:
         run: node scripts/ux/attachment-recovery-browser.mjs
 
       - name: Source save snapshots, receipts and real editor transactions
-        if: ${{ inputs.shard == 2 }}
+        if: ${{ inputs.shard == 1 }}
         env:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/source-editor-table-browser.mjs

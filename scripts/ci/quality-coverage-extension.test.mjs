@@ -12,7 +12,17 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   const expectedWeb = structuredClone(base.web);
   expectedWeb.assignment["Formula reading, focus tools and timed return regression"] = 2;
   expectedWeb.weights_ms["Formula reading, focus tools and timed return regression"] = 450_000;
-  expectedWeb.estimated_work_ms = [600_000, 1_303_000, 852_000];
+  for (const [name, shard, weight] of [
+    ["Image size commit, recovery and responsive controls", 3, 21_000],
+    ["Cross-device reading handoff and conflict recovery", 3, 14_000],
+    ["Export option continuity and unknown-result recovery", 3, 25_000],
+    ["Source save snapshots, receipts and real editor transactions", 1, 64_000],
+  ]) {
+    assert.equal(expectedWeb.assignment[name], 2);
+    expectedWeb.assignment[name] = shard;
+    expectedWeb.weights_ms[name] = weight;
+  }
+  expectedWeb.estimated_work_ms = [664_000, 1_191_000, 912_000];
   assert.deepEqual(active.web, expectedWeb);
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);

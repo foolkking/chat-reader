@@ -240,7 +240,16 @@ class ApiShardTests(unittest.TestCase):
         formula_gate = "Formula reading, focus tools and timed return regression"
         expected_web["assignment"][formula_gate] = 2
         expected_web["weights_ms"][formula_gate] = 450_000
-        expected_web["estimated_work_ms"] = [600_000, 1_303_000, 852_000]
+        for gate, destination, duration in (
+            ("Image size commit, recovery and responsive controls", 3, 21_000),
+            ("Cross-device reading handoff and conflict recovery", 3, 14_000),
+            ("Export option continuity and unknown-result recovery", 3, 25_000),
+            ("Source save snapshots, receipts and real editor transactions", 1, 64_000),
+        ):
+            self.assertEqual(expected_web["assignment"][gate], 2)
+            expected_web["assignment"][gate] = destination
+            expected_web["weights_ms"][gate] = duration
+        expected_web["estimated_work_ms"] = [664_000, 1_191_000, 912_000]
         self.assertEqual(plan["web"], expected_web)
         for file, index in original["api"]["assignment"].items():
             self.assertEqual(plan["api"]["assignment"][file], index)
