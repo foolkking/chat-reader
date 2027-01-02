@@ -165,12 +165,22 @@ def log_diagnostics(text):
 class CycleMeasurements:
     """Fixed categories and numeric statistics only. No request or task identity."""
 
+    API_REQUEST_FAMILIES = {
+        ("POST", "/api/extension/v1/imports"): "extension_upload",
+        ("GET", "/api/extension/v1/imports/{iid}"): "extension_status",
+        ("POST", "/api/extension/v1/imports/{iid}/commit"): "extension_commit",
+    }
+
     def __init__(self):
         self.outcomes = Counter()
         self.timings = {}
 
     def observe(self, text):
-        if not text.startswith("{") or ("_worker_cycle" not in text and '"verify_ms"' not in text):
+        if not text.startswith("{") or (
+            "_worker_cycle" not in text
+            and '"verify_ms"' not in text
+            and '"api_request_completed"' not in text
+        ):
             return
         try:
             row = json.loads(text)
@@ -201,6 +211,13 @@ class CycleMeasurements:
                 outcome = "other"
             names = ("queue_depth", "queue_ms", "lock_ms", "verify_ms", "lookup_ms", "finalize_ms",
                      "duration_ms", "available_bytes", "required_bytes")
+        elif row.get("event") == "api_request_completed":
+            family = self.API_REQUEST_FAMILIES.get((row.get("method"), row.get("route_template")))
+            status = row.get("status")
+            if family is None or type(status) is not int or not 100 <= status < 600:
+                return
+            outcome = f"http_{status}"
+            names = ("duration_ms",)
         else:
             return
         key = f"{family}_{outcome}"
