@@ -397,6 +397,114 @@ test("Task Center exposes the current offline packaging store and progress", asy
   await expect(task).toContainText("64%");
 });
 
+for (const width of [375, 1440]) test(`${width}px: failed offline task pages through every affected conversation`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 812 });
+  const affectedIds = Array.from({ length: 23 }, (_, index) =>
+    `aaaaaaaa-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`);
+  const failedOffline = {
+    ...activeTask,
+    job_id: "67676767-6767-4676-8676-676767676767",
+    job_type: "offline_package",
+    status: "failed",
+    phase: "failed",
+    progress: 0,
+    processed_items: 0,
+    total_items: affectedIds.length,
+    result: {
+      offline_failure: {
+        code: "OFFLINE_INDEX_PENDING",
+        phase: "preflight",
+        affected_count: affectedIds.length,
+        affected: affectedIds.map(conversation_id => ({ conversation_id, code: "OFFLINE_INDEX_PENDING" })),
+      },
+    },
+    error_message: "OFFLINE_INDEX_PENDING",
+    completed_at: "2026-08-31T00:00:10Z",
+    cancellable: false,
+  };
+  await page.route("**/api/**", async route => mockOwnerApi(route, [], [failedOffline]));
+  await page.goto("/");
+  if (width < 768) await page.getByTestId("mobile-sidebar-button").click();
+  await page.getByTestId("sidebar-tasks-button").filter({ visible: true }).click();
+
+  const row = page.getByTestId("task-center-panel").locator(`[id="task-row-${failedOffline.job_id}"]`);
+  const result = row.getByTestId("task-result-offline_package");
+  const links = result.getByRole("link", { name: /^Review affected conversation / });
+  const navigation = result.getByRole("navigation", { name: "Affected conversation pages", exact: true });
+  const visitedHrefs: string[] = [];
+  await expect(result).toContainText("Continuation files unavailable for 23 conversations.");
+  await expect(links).toHaveCount(10);
+  await expect(links.nth(0)).toHaveAttribute("href", `/conversations/${affectedIds[0]}`);
+  for (const link of await links.all()) visitedHrefs.push((await link.getAttribute("href")) ?? "");
+  await expect(navigation).toBeInViewport();
+  await expect(navigation).toContainText("1 / 3");
+  await expect(navigation.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+  await page.screenshot({ path: info.outputPath(`offline-failure-page-1-${width}.png`), fullPage: true });
+
+  await navigation.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(navigation).toContainText("2 / 3");
+  await expect(links).toHaveCount(10);
+  await expect(links.nth(0)).toHaveAttribute("href", `/conversations/${affectedIds[10]}`);
+  for (const link of await links.all()) visitedHrefs.push((await link.getAttribute("href")) ?? "");
+
+  await navigation.getByRole("button", { name: "Next", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(navigation).toContainText("3 / 3");
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(0)).toHaveAttribute("href", `/conversations/${affectedIds[20]}`);
+  await expect(links.nth(2)).toHaveAttribute("href", `/conversations/${affectedIds[22]}`);
+  await expect(navigation.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  for (const link of await links.all()) visitedHrefs.push((await link.getAttribute("href")) ?? "");
+  expect(visitedHrefs).toEqual(affectedIds.map(id => `/conversations/${id}`));
+  await page.screenshot({ path: info.outputPath(`offline-failure-page-3-${width}.png`), fullPage: true });
+});
+
+test("failed offline task keeps a short affected list free of redundant pagination", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const affectedIds = [
+    "bbbbbbbb-bbbb-4bbb-8bbb-000000000001",
+    "bbbbbbbb-bbbb-4bbb-8bbb-000000000002",
+    "bbbbbbbb-bbbb-4bbb-8bbb-000000000003",
+  ];
+  const failedOffline = {
+    ...activeTask,
+    job_id: "68686868-6868-4686-8686-686868686868",
+    job_type: "offline_package",
+    status: "failed",
+    phase: "failed",
+    progress: 0,
+    processed_items: 0,
+    total_items: affectedIds.length,
+    result: {
+      offline_failure: {
+        code: "OFFLINE_INDEX_PENDING",
+        phase: "preflight",
+        affected_count: affectedIds.length,
+        affected: affectedIds.map(conversation_id => ({ conversation_id, code: "OFFLINE_INDEX_PENDING" })),
+      },
+    },
+    error_message: "OFFLINE_INDEX_PENDING",
+    completed_at: "2026-08-31T00:00:10Z",
+    cancellable: false,
+  };
+  await page.route("**/api/**", async route => mockOwnerApi(route, [], [failedOffline]));
+  await page.goto("/");
+  await page.getByTestId("mobile-sidebar-button").click();
+  await page.getByTestId("sidebar-tasks-button").click();
+
+  const result = page.getByTestId("task-center-panel")
+    .locator(`[id="task-row-${failedOffline.job_id}"]`)
+    .getByTestId("task-result-offline_package");
+  const links = result.getByRole("link", { name: /^Review affected conversation / });
+  await expect(links).toHaveCount(3);
+  await expect(result.getByRole("navigation", { name: "Affected conversation pages", exact: true })).toHaveCount(0);
+  for (let index = 0; index < affectedIds.length; index += 1) {
+    await expect(links.nth(index)).toHaveAttribute("href", `/conversations/${affectedIds[index]}`);
+    await expect(links.nth(index)).toHaveAccessibleName(`Review affected conversation ${index + 1}`);
+  }
+  await page.screenshot({ path: info.outputPath("offline-failure-short-list-375.png"), fullPage: true });
+});
+
 test("recent terminal task results survive refresh and presentation dismissal stays local", async ({ page }) => {
   const mutationRequests: string[] = [];
   const completedMerge = {

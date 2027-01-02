@@ -1,5 +1,11 @@
 # Markdown 文档台账
 
+2027-01-02 补记 Reader `v0.1.88` 签名宿主部署、双域匿名探测、卷与附件只读核验，以及未做生产回退/登录态验收的边界，见 [部署记录](deployment.md#production-88) 和[脱敏证据](evidence/production-deploy-2027-01-02/reader-v0.1.88.json)。同步项目状态、网页更新状态和深度优化清单。
+
+2027-01-02 补记任务中心离线任务失败结果分页，记录长/短受影响列表在 375px 下的可达性与键盘验证；复核插件授权安装页全部 15 项 E2E。无 API 的既有集成用例失败单独保留，未标成全量通过。见[任务中心证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#task-pages-jan)及[插件安装页证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#installer-cache-jan)。
+
+2027-01-02 复核 03.01 固定投影快照边界：现成单测要求显式隔离 PostgreSQL；本机服务无凭据无法安全使用，一次性回环 PG 集群下运行又未推进，已停止且未据此标记通过。线上历史截点仍缺，见[清单证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。
+
 2027-01-02 记录[插件正式发布、搜索快照与未合入的并发实验](execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)、[备份连接与恢复核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan)和[阅读测量取证](execution/DEEP_OPTIMIZATION_2026-12-30.md#frames-jan)。同步 `system/CORE_BACKUP.md`、`system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`、`system/ONLINE_UPDATES.md` 和传输文件清理说明。
 
 2027-01-01 更新[插件 0.3.32 与桌面结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan)、[索引复用和队列](execution/DEEP_OPTIMIZATION_2026-12-30.md#index-jan)、[程序切换与回执](execution/DEEP_OPTIMIZATION_2026-12-30.md#switch-jan)、[六组大包](execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan)、[集中并发](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan)和[阅读定位](execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)。同步 `system/BROWSER_EXTENSION.md`、`system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`、`system/ONLINE_UPDATES.md` 和 `system/FRONTEND_ARCHITECTURE.md`。

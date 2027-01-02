@@ -1,5 +1,7 @@
 # 文档导航
 
+- [当前生产 Reader `v0.1.88/0074`、双域复核及待验边界](deployment.md#production-88) · [脱敏部署证据](evidence/production-deploy-2027-01-02/reader-v0.1.88.json) · [安装页缓存版本提示修正（工作区未发布）](execution/DEEP_OPTIMIZATION_2026-12-30.md#installer-cache-jan) · [任务中心离线失败对话分页（未发布）](execution/DEEP_OPTIMIZATION_2026-12-30.md#task-pages-jan)
+
 - [插件发布和搜索快照](execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan) · [更新恢复与备份连接](execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan) · [集中到达复测](execution/DEEP_OPTIMIZATION_2026-12-30.md#dispatch-jan) · [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#quality-jan)
 
 - [插件 0.3.32 暂存、失权重试与桌面校验](execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan) · [大包与超额恢复](execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan) · [三档并发](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan) · [窄屏键盘定位](execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)

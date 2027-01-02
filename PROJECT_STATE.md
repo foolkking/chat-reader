@@ -1,8 +1,10 @@
 # Project State
 
-插件 `reader-v0.3.32` 已[正式发布并复核下载包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)。[桌面文件已替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan)，待浏览器重新加载。默认使用浏览器私有文件系统，也可选本机目录暂存密文。未封包可换位置重试，已封包从原位置续传。
+插件 `reader-v0.3.32` 已[正式发布并复核下载包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)。[桌面文件已替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan)，待浏览器重新加载。当前工作区有未发布的安装页缓存版本提示，以及[任务中心离线失败结果分页](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#task-pages-jan)；生产页面仍需等后续 Reader 发布。插件默认使用浏览器私有文件系统，也可选本机目录暂存密文。未封包可换位置重试，已封包从原位置续传。
 
-Reader `v0.1.88` 候选包含[搜索单快照核对和发布前回归](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)、[备份空闲断开和升级恢复](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan)。`v0.1.87` 未发布。生产仍按已核验的 `v0.1.86` 登记。
+生产 Reader 已于 2027-01-02 切换至 `v0.1.88`（`d278130b768976b9febd8fd4894496246fc8b314`），数据库仍为 `0074`，`.86` 保留为程序回退版本；[双域与服务状态证据](docs/evidence/production-deploy-2027-01-02/reader-v0.1.88.json)。这是签名宿主部署，不等同于已验证网页更新按钮或真实登录后的 Reader/写入流程；生产回滚和下一个恢复点仍待独立验收。`v0.1.87` 未发布。
+
+下文按提交或专项记载的开发版结果保留其当时状态；“未发布/未上线”均指相应段落记录的候选，不覆盖上面标明的当前生产版本。
 
 Reader [六份大包读回](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan)通过，包括超额恢复。三档[混合负载](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan)中轻量 256 MiB 五人完成，百人等待复核及千人首查仍有超时。已修正[窄屏定位和取消](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)。
 

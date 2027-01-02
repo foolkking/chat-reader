@@ -1,0 +1,108 @@
+{
+  "recorded_at": "2027-01-02T16:25:32.092+08:00",
+  "source": {
+    "application_commit": "d278130b768976b9febd8fd4894496246fc8b314",
+    "production_operation_logs": "local task evidence; sanitized summary",
+    "ci_run": "53186248931/1",
+    "ci_successful_jobs": 12,
+    "signed_release_image_job": "53186268264/1",
+    "host_publish_job": "164720797898"
+  },
+  "deployment": {
+    "result": "success",
+    "method": "signed host deployment operation; not an authenticated web-panel action",
+    "initial_attempt": {
+      "time_utc": "2027-01-02T04:06:13.634Z",
+      "result": "safely stopped because service was not idle",
+      "exit_code": 1,
+      "entered_maintenance": false
+    },
+    "successful_attempt": {
+      "started_maintenance_utc": "2027-01-02T04:08:14.101Z",
+      "maintenance_ended_utc": "2027-01-02T04:08:54.848Z",
+      "maintenance_seconds": 40.758,
+      "application_version": "v0.1.88",
+      "application_commit": "d278130b768976b9febd8fd4894496246fc8b314",
+      "rollback_version": "v0.1.86",
+      "database_revision": "20261219_0074",
+      "database_migrated": false,
+      "data_backup_or_restore_triggered": false,
+      "host_registration": "accepted after native recheck"
+    }
+  },
+  "post_deployment_read_only_checks": {
+    "checked_at": "2027-01-02T16:25+08:00",
+    "containers": [
+      {
+        "role": "api",
+        "image": "chat-reader-api:d278130b768976b9febd8fd4894496246fc8b314",
+        "state": "running",
+        "health": "healthy",
+        "restart_count": 0,
+        "oom_killed": false
+      },
+      {
+        "role": "import-worker",
+        "image": "chat-reader-api:d278130b768976b9febd8fd4894496246fc8b314",
+        "state": "running",
+        "health": "no Docker healthcheck",
+        "restart_count": 0,
+        "oom_killed": false,
+        "worker_heartbeat": "recovered after deployment"
+      },
+      {
+        "role": "web",
+        "image": "chat-reader-web:d278130b768976b9febd8fd4894496246fc8b314",
+        "state": "running",
+        "health": "healthy",
+        "restart_count": 0,
+        "oom_killed": false
+      },
+      {
+        "role": "postgres",
+        "image": "postgres:16-alpine",
+        "state": "running",
+        "health": "healthy",
+        "restart_count": 0,
+        "oom_killed": false
+      }
+    ],
+    "database_and_storage": {
+      "application_volumes_unchanged": 5,
+      "audited_files": 10190,
+      "sha256_verified_files": 10190,
+      "issues": 0,
+      "database_postmaster_unchanged": true
+    },
+    "public_domains": {
+      "chat.king.2bd.net": {
+        "login_page": 200,
+        "api_health": 200,
+        "api_build": "864124d46c5e0ce79d2739b6dee4dd783f5a084228472c16e088a5475dcc123b",
+        "web_build": "c8563fc5a681d645787d4574e98e22a4a904d93a19a055d3c0fcd0d187f2ca15"
+      },
+      "foolkkk.cv": {
+        "login_page": 200,
+        "api_health": 200,
+        "api_build": "864124d46c5e0ce79d2739b6dee4dd783f5a084228472c16e088a5475dcc123b",
+        "web_build": "c8563fc5a681d645787d4574e98e22a4a904d93a19a055d3c0fcd0d187f2ca15"
+      }
+    },
+    "unauthenticated_admin_routes": "401 as expected; this does not verify authenticated admin behavior",
+    "program_control": "v0.1.88 current; no higher candidate reported"
+  },
+  "backup_observation": {
+    "no_new_backup_created_by_application_only_deployment": true,
+    "existing_differential_chain_point": 6,
+    "last_point_time_utc": "2027-01-01T19:00:12.880754Z",
+    "post_deployment_chain_was_observed": true,
+    "isolated_restore_test_in_this_deployment": false
+  },
+  "not_verified": [
+    "authenticated production login and Reader content/location read-write",
+    "authenticated admin runtime update page and click-driven deployment",
+    "post-update real user task and extension package download",
+    "production rollback to v0.1.86 and subsequent Reader read-write",
+    "next differential recovery point and isolated restore"
+  ]
+}

@@ -335,8 +335,10 @@ test("installer upgrades in one click, then serves the same local version on an 
   });
   await page.goto(origin + "/extension/devices#install");
   const action = page.getByRole("button", { name: "下载安装包" }), installer = page.locator("#install");
-  await expect(installer).toContainText("0.3.9");
+  await expect(installer).toContainText("缓存 0.3.9");
+  await expect(installer).toContainText("点击下载会检查更新并打包最新已核验版本");
   await expect(installer).not.toContainText("暂时无法确认");
+  await page.screenshot({ path: info.outputPath("installer-cached-version.png") });
   for (let i = 0; i < 2; i++) {
     const event = page.waitForEvent("download");
     await action.click();
@@ -347,6 +349,8 @@ test("installer upgrades in one click, then serves the same local version on an 
     expect(JSON.parse(strFromU8(members["manifest.json"])).version).toBe(version);
     expect(strFromU8(members["config.js"])).toBe(`globalThis.READER_ORIGIN="${origin}";\n`);
     await expect(installer).toContainText(version);
+    await expect(installer).not.toContainText("缓存");
+    await expect(installer).not.toContainText("点击下载会检查更新");
     await expect(installer.getByText(/暂时无法确认/)).toHaveCount(i);
   }
   expect(calls).toEqual(["status", "template", "template"]);

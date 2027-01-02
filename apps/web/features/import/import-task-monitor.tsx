@@ -888,13 +888,22 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
   const pages = Math.ceil(resultIds.length / pageSize);
   const current = Math.min(page, Math.max(0, pages - 1));
   const start = current * pageSize;
+  const affected = task.job_type === "offline_package" ? task.result.offline_failure?.affected ?? [] : [];
+  const affectedPages = Math.ceil(affected.length / pageSize);
+  const affectedPage = Math.min(page, Math.max(0, affectedPages - 1));
+  const affectedStart = affectedPage * pageSize;
   return (
     <div className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ${compact ? "text-[11px]" : "text-xs"}`} data-testid={`task-result-${task.job_type}`}>
       {task.status === "failed" && task.job_type === "offline_package" && task.result.offline_failure?.affected.length ? <div className="w-full space-y-1">
         <p>{zh ? `${task.result.offline_failure.affected_count} 个对话的接续文件不可用，请先修复再重试。` : `Continuation files unavailable for ${task.result.offline_failure.affected_count} conversations. Repair before retrying.`}</p>
-        {task.result.offline_failure.affected.slice(0, 20).map((item, index) => <Link key={item.conversation_id}
+        {affectedPages > 1 ? <nav aria-label={zh ? "受影响对话分页" : "Affected conversation pages"} className="flex w-full items-center gap-3 pt-1">
+          <button type="button" className="min-h-11 text-accent disabled:opacity-50" disabled={!affectedPage} onClick={() => setPage(affectedPage - 1)}>{zh ? "上一页" : "Previous"}</button>
+          <span aria-live="polite" className="tabular-nums">{affectedPage + 1} / {affectedPages}</span>
+          <button type="button" className="min-h-11 text-accent disabled:opacity-50" disabled={affectedPage + 1 >= affectedPages} onClick={() => setPage(affectedPage + 1)}>{zh ? "下一页" : "Next"}</button>
+        </nav> : null}
+        {affected.slice(affectedStart, affectedStart + pageSize).map((item, index) => <Link key={item.conversation_id}
           className="mr-3 inline-flex min-h-11 items-center text-accent underline" {...conversationDestination(item.conversation_id)}>
-          {zh ? `查看受影响对话 ${index + 1}` : `Review affected conversation ${index + 1}`}
+          {zh ? `查看受影响对话 ${affectedStart + index + 1}` : `Review affected conversation ${affectedStart + index + 1}`}
         </Link>)}
       </div> : null}
       {(task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? <button ref={archiveTrigger} type="button" className="min-h-11 font-medium text-accent underline underline-offset-2" onClick={() => setArchiveOpen(true)}>{task.status === "failed" || task.status === "cancelled" ? (zh ? "处理归档问题" : "Review archive problem") : task.job_type.endsWith("_archive_preflight") ? (zh ? "查看预检并恢复" : "Review preview & restore") : (zh ? "查看归档详情" : "View archive details")}</button> : null}

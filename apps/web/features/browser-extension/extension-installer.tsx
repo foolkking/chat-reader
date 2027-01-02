@@ -47,6 +47,7 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
   const [release, setRelease] = useState<Release | null>(null), [retry, setRetry] = useState(0);
   const [state, setState] = useState<"loading" | "ready" | "unavailable" | "building" | "failed">("loading");
   const [receipt, setReceipt] = useState(""), [changed, setChanged] = useState(false);
+  const [localCache, setLocalCache] = useState(false);
   const life = useRef<AbortController | null>(null), active = useRef<Worker | null>(null), locked = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -59,15 +60,16 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
         if (data.origin !== window.location.origin || typeof data.version !== "string" || typeof data.sha256 !== "string" ||
             !/^[0-9a-f]{64}$/.test(data.sha256) || typeof data.stale !== "boolean") throw Error();
         versionRank(data.version);
-        if (res.headers.get("X-Reader-Extension-Status") === "local") data.stale = false; // not checked yet
-        if (!controller.signal.aborted) { setRelease(data); setState("ready"); }
+        const cached = res.headers.get("X-Reader-Extension-Status") === "local";
+        if (cached) data.stale = false; // the cache is available; a download performs the live check
+        if (!controller.signal.aborted) { setRelease(data); setLocalCache(cached); setState("ready"); }
       } catch { if (!controller.signal.aborted) setState("unavailable"); }
     };
     void init();
     return () => { controller.abort(); active.current?.terminate(); active.current = null; locked.current = false; };
   }, [retry]);
 
-  const check = () => { setReceipt(""); setRelease(null); setState("loading"); setRetry(n => n + 1); };
+  const check = () => { setReceipt(""); setRelease(null); setLocalCache(false); setState("loading"); setRetry(n => n + 1); };
   async function download() {
     const signal = life.current?.signal;
     if (!release || !signal || signal.aborted || locked.current) return;
@@ -99,7 +101,8 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
           a.href = href; a.download = `chat-reader-${selected.version}-${location.host.replace(/[^a-z0-9.-]/gi, "_")}.zip`;
           document.body.appendChild(a);
           try { a.click(); } finally { a.remove(); window.setTimeout(() => URL.revokeObjectURL(href), 30_000); }
-          setRelease(selected); setReceipt(sha256); setState("ready"); locked.current = false; worker.terminate(); active.current = null;
+          setRelease(selected); setLocalCache(false); setReceipt(sha256); setState("ready");
+          locked.current = false; worker.terminate(); active.current = null;
         } catch { fail(); }
       };
       worker.postMessage({ ...selected, archive }, [archive]);
@@ -109,7 +112,7 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
   return <section id="install" aria-label={t("本站插件安装包", "Extension for this Reader")} className="mb-3 border-b border-ui pb-3">
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <div className="min-w-0 text-sm">
-        <span className="font-medium">{t("本站插件", "Extension for this Reader")}{release ? ` · ${release.version}` : ""}</span>
+        <span className="font-medium">{t("本站插件", "Extension for this Reader")}{release ? ` · ${localCache ? t("缓存 ", "cached ") : ""}${release.version}` : ""}</span>
       </div>
       {release ? <button type="button" className="btn-secondary min-h-11 px-3" disabled={state === "building"} onClick={() => void download()}>
         {state === "building" ? t("正在检查更新并打包…", "Checking for updates and packaging…") : t("下载安装包", "Download ZIP")}
@@ -117,6 +120,7 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
     </div>
     <div aria-live="polite" className="text-xs text-secondary">
       {state === "loading" ? t("正在检查可用版本…", "Checking available release…") : null}
+      {state === "ready" && localCache ? <p>{t("显示的是本机缓存版本；点击下载会检查更新并打包最新已核验版本。", "Showing the local cache; downloading checks for updates and packages the latest verified release.")}</p> : null}
       {state === "unavailable" ? <>{t("暂时无法取得已验证的安装包。", "No verified installer is available right now.")}{" "}
         <button type="button" className="min-h-11 text-accent" onClick={check}>{t("重新检查", "Check again")}</button></> : null}
       {state === "ready" && !changed && release?.stale ? <p>{t("当前提供上次验证的版本，暂时无法确认是否最新。", "Last verified release; the latest version could not be confirmed.")}</p> : null}
