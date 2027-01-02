@@ -192,7 +192,7 @@ class CycleMeasurements:
             category = "offline"
             if row["event"] == "data_worker_cycle":
                 category = row.get("category")
-                if category not in ("auto_scan", "scan", "append", "import"):
+                if category not in ("auto_scan", "scan", "append", "import", "analysis", "rebuild"):
                     return
             family = category + ("_fork" if row["forked"] else "_cold")
             outcome = "clean_exit" if row.get("exited_cleanly") is True else "failed_exit"
@@ -212,7 +212,10 @@ class CycleMeasurements:
             names = ("queue_depth", "queue_ms", "lock_ms", "verify_ms", "lookup_ms", "finalize_ms",
                      "duration_ms", "available_bytes", "required_bytes")
         elif row.get("event") == "api_request_completed":
-            family = self.API_REQUEST_FAMILIES.get((row.get("method"), row.get("route_template")))
+            method, route = row.get("method"), row.get("route_template")
+            if not isinstance(method, str) or not isinstance(route, str):
+                return
+            family = self.API_REQUEST_FAMILIES.get((method, route))
             status = row.get("status")
             if family is None or type(status) is not int or not 100 <= status < 600:
                 return

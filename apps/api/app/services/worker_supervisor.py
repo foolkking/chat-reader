@@ -323,6 +323,10 @@ def claim(db, *, partner=None, offline_only=False):
     db.info["offline_package"] = kind == "job" and task.job_type == "offline_package"
     if kind == "import":
         db.info["cycle_kind"] = "append" if task.source_profile == "native_conversation_append_v1" else "import"
+    elif task.job_type == "adaptive_import_analysis":
+        db.info["cycle_kind"] = "analysis"
+    elif task.job_type == "conversation_derived_rebuild":
+        db.info["cycle_kind"] = "rebuild"
     elif task.job_type == "content_noise_scan":
         db.info["cycle_kind"] = "auto_scan" if (task.payload or {}).get("parent_task_id") else "scan"
     db.commit()

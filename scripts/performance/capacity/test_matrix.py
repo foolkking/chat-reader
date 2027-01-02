@@ -426,6 +426,8 @@ class Contracts(unittest.TestCase):
                 plugin_status, dict(plugin_status, duration_ms=7000),
                 dict(plugin_status, status=503, duration_ms=9500),
                 dict(plugin_status, route_template="/api/extension/v1/imports/unsafe-value"),
+                dict(plugin_status, method=["unsafe-value"]),
+                dict(plugin_status, route_template={"unsafe-value": True}),
                 dict(plugin_status, status=True, duration_ms=1),
                 dict(event="offline_worker_cycle", forked=True, exited_cleanly=True, prepare_ms=9.1, payload="unsafe-value")]
         wire = "".join(json.dumps(row) + "\n" for row in rows).encode() + b"x\n" * 512
@@ -443,12 +445,13 @@ class Contracts(unittest.TestCase):
             "count": 1, "duration_ms": {"n": 1, "p50": 9500, "p95": 9500, "max": 9500},
         })
         data = run_matrix.CycleMeasurements()
-        for category in ("auto_scan", "append", "import", "scan", "unsafe-value", ["unsafe-value"]):
+        for category in ("auto_scan", "append", "import", "scan", "analysis", "rebuild",
+                         "unsafe-value", ["unsafe-value"]):
             data.observe(json.dumps(dict(event="data_worker_cycle", category=category, forked=False,
                                          exited_cleanly=True, prepare_ms=125, claim_ms=-1, payload="unsafe-value")))
         self.assertEqual(data.summary(), {
             f"{category}_cold_clean_exit": {"count": 1, "prepare_ms": {"n": 1, "p50": 125, "p95": 125, "max": 125}}
-            for category in ("auto_scan", "append", "import", "scan")})
+            for category in ("auto_scan", "append", "import", "scan", "analysis", "rebuild")})
         worker = run_matrix.CycleMeasurements()
         for pending in (True, False, "unsafe-value"):
             worker.observe(json.dumps(dict(event="offline_worker_cycle", forked=True, exited_cleanly=False,
