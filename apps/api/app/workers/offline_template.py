@@ -44,7 +44,16 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
         from app.services import (  # noqa: F401
             cleanup_learning, content_cleanup, derived_rebuild, import_queue, selective_append,
         )
-        from app.services.adaptive_import import service  # noqa: F401
+        # Reuse definitions shared by the cleanup, analysis, import and
+        # append paths. Never evaluate policy, open a source or start a
+        # cleanup here. Offline-only parents keep their smaller import graph.
+        from app.services import export_retention  # noqa: F401
+        from app.services.adaptive_import import (  # noqa: F401
+            context_archive, reentry, service, source_cleanup,
+        )
+        from app.services.assets import lifecycle  # noqa: F401
+        from app.services.import_pipeline import stream_draft  # noqa: F401
+        from app.services.search import projection_check  # noqa: F401
 
     configure_mappers()
     gc.collect()
