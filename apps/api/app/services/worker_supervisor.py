@@ -772,11 +772,20 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
             if template is not None and time.monotonic() - standby_ready_at >= HANDOFF_SECONDS:
                 retire_idle()
             return
-        if template is None:
-            from app.workers.offline_template import WorkerTemplate
-            template = WorkerTemplate(spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0)))
-        fresh = template.state == "idle"
-        if not template.ready_for_claim(shutdown):
+        cold = template is None and compact_template and reporter_started
+        if cold:
+            from app.core.compact import preparing_template
+            preparing_template.set()
+        try:
+            if template is None:
+                from app.workers.offline_template import WorkerTemplate
+                template = WorkerTemplate(spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+            fresh = template.state == "idle"
+            prepared_for_claim = template.ready_for_claim(shutdown)
+        finally:
+            if cold:
+                preparing_template.clear()
+        if not prepared_for_claim:
             preparation_failed()
             if not shutdown.requested:
                 logger.warning("compact_template_unavailable")

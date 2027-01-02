@@ -9,6 +9,7 @@ import threading
 COMPACT_FLOOR = 16 << 20
 COMPACT_RESERVE = COMPACT_FLOOR + (8 << 20)
 _preview_turn = ContextVar("compact_preview_turn", default=None)
+preparing_template = threading.Event()
 
 
 class CompactWorkspace:
