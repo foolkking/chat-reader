@@ -87,7 +87,7 @@ def role(comm, cmd):
         return "nginx"
     if "app.workers.compact_server --web-entry " in cmd:
         return "api_supervisor"
-    if "uvicorn app.main:app" in cmd:
+    if "uvicorn app.main:app" in cmd or "uvicorn measure_progress:app" in cmd:
         return "api"
     if "app.workers.import_worker" in cmd:
         return "worker"

@@ -244,6 +244,7 @@ def _scan_log(stream):
     refusals = deque(maxlen=256)
     cycles = CycleMeasurements()
     template_events = Counter()
+    samples = []
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
     refused = 0
@@ -264,6 +265,9 @@ def _scan_log(stream):
                     "compact_template_unavailable", "offline_template_unavailable"):
             template_events[text] += 1
         cycles.observe(text)
+        if len(samples) < 50000 and (trace := re.fullmatch(
+                r"progress_clock ([0-9]{1,5}) ([0-9]|1[0124]) ([0-9]{1,18})", text)):
+            samples.append(list(map(int, trace.groups())))
         tail.append(text)
         if "bounded_import_pressure " in text:
             for row in log_diagnostics(text).get("pressure_bytes", ()):
@@ -274,6 +278,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if samples:
+        result["progress_clock"] = samples
     if template_events:
         result["template_events"] = dict(template_events)
     if cycles.outcomes:
@@ -363,7 +369,7 @@ def build(source, work, out, variant, revision, expected, token, result):
     digest = f["tree_sha256"]
     result.update(tree_sha256=digest, source_files=f["files"])
     check_identity(variant, revision, digest, expected)
-    for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf", "preload.py"):
+    for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf", "preload.py", "measure_progress.py"):
         (stage / filename).write_bytes((HERE / filename).read_text(encoding="utf-8-sig").encode("utf-8"))
     actual_rev = revision if variant == "baseline" or revision not in (BASELINE, "workspace") else ""
     cmd = [
@@ -539,11 +545,15 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             # gateway backlog. Keep the compact layout preflight unchanged.
             if operation_burst:
                 args[-1:-1] = ["--env", "MATRIX_OPERATION_BURST=1"]
+                if os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-1024-clock-"):
+                    check(tier == 1024 and not compact, "invalid_progress_clock")
+                    args[-1:-1] = ["--env", "MATRIX_PROGRESS_CLOCK=1"]
         elif user_workload is not None:
             args[-1:-1] = ["--env", "MATRIX_MULTI_USER=1"]
         owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)
         check(owned.inspect()[3] == "none", "network")
         run = Run(work, out, tier, storage, owned.remove, compact=compact)
+        result["trial_origin_us"] = int(run.start * 1000000)
         run.measure_sql = measure_sql
         command(["start", owned.cid], timeout=30)
         state = owned.inspect()[2]

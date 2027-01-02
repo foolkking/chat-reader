@@ -119,7 +119,11 @@ elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
     worker=""
     gosu chatreader node --optimize-for-size --max-semi-space-size=1 --max-old-space-size=48 /front/apps/web/server.js & web=$!
 else
-    gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
+    entry=app.main:app
+    if [[ "${MATRIX_PROGRESS_CLOCK:-}" == 1 ]]; then
+        entry=measure_progress:app
+    fi
+    gosu chatreader python -B -m uvicorn "$entry" --host 127.0.0.1 --port 8000 --no-access-log & api=$!
     gosu chatreader python -B -m app.workers.import_worker & worker=$!
     gosu chatreader node /front/apps/web/server.js & web=$!
 fi

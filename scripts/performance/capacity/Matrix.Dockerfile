@@ -38,6 +38,7 @@ COPY --from=api --chown=chatreader:chatreader /app/ /app/
 COPY matrix.nginx.conf /etc/nginx/nginx.conf
 COPY boot.sh /lab/boot.sh
 COPY preload.py /lab/preload.py
+COPY measure_progress.py /app/measure_progress.py
 ARG BUILD_REVISION
 ARG TREE_SHA256
 LABEL reader.matrix.source="${TREE_SHA256}" reader.matrix.revision="${BUILD_REVISION}"
