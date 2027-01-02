@@ -151,6 +151,7 @@ def _limits():
             "request": CapacityLimiter(size),
             "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
+            "progress": CapacityLimiter(1),
             "file": CapacityLimiter(streams),
             "password": CapacityLimiter(1),
         }
@@ -158,9 +159,30 @@ def _limits():
     return limits
 
 
-async def short_query(function, *args):
+@asynccontextmanager
+async def progress_turn(request, ticket):
+    if ticket is None or engine.dialect.name != "postgresql":
+        yield
+        return
+    limits = _limits()
+    if (limits["lookup"].total_tokens != 5 or limits["stream"].total_tokens != 3
+            or not (limits["progress"].borrowed_tokens or
+                    any(limits[k].statistics().tasks_waiting >= 10 for k in ("lookup", "request")))):
+        yield
+        return
+    # One FIFO for live authentication and the small owner-bound read.
+    # At most one existing stream slot, shared with prepared downloads.
+    async with limits["progress"], limits["stream"]:
+        request.state.borrowed_progress = True
+        try:
+            yield
+        finally:
+            request.state.borrowed_progress = False
+
+
+async def short_query(function, *args, progress=False):
     """An authentication or policy lookup returns its connection before exit."""
-    if engine.dialect.name != "postgresql":
+    if progress or engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
     async with _limits()["lookup"]:
         return await run_in_threadpool(function, *args)
@@ -230,6 +252,13 @@ async def request_slot(request: Request):
         yield
         return
     limits = _limits()
+    if (request.method == "GET" and getattr(getattr(request, "state", None), "borrowed_progress", False)
+            and getattr(request.scope.get("route"), "path", None) in (
+                "/api/imports/{import_id}/status", "/api/extension/v1/imports/{iid}",
+                "/api/tasks/{job_id}", "/api/append-imports/{iid}",
+            )):
+        yield
+        return
     workspace = current_workspace.get()
     if path == "/api/imports/preview" and request.method == "POST":
         from app.core.config import get_settings
