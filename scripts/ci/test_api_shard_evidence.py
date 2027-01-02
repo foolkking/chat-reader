@@ -138,9 +138,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8702)
-        self.assertEqual(plan["api"]["expected_passed"], 8699)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1421)
+        self.assertEqual(plan["api"]["collected_count"], 8704)
+        self.assertEqual(plan["api"]["expected_passed"], 8701)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1423)
         self.assertEqual(plan["api"]["additional_existing_cases"], 271)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 78)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_message_markdown_copy.py"]["added_nodeids"], [
@@ -158,7 +158,7 @@ class ApiShardTests(unittest.TestCase):
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
-        self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 19)
+        self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 21)
         for file, count in {
             "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 20, "test_extension_retry.py": 18,
             "test_extension_transfer.py": 4, "test_extension_transfer_postgres.py": 2,

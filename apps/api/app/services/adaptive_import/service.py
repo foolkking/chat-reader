@@ -90,10 +90,11 @@ def begin_session(
     target_project_id: uuid.UUID | None = None,
     owner_user_id: uuid.UUID | None = None,
     record_id: uuid.UUID | None = None,
+    file_count_limit: int | None = None,
 ) -> ImportRecord:
     if file_count < 1:
         raise AdaptiveImportError("FILES_REQUIRED", "Choose at least one JSON, Markdown, or ZIP source file.", layer="file")
-    max_files = scoped_policy(db, owner_user_id)["import_files"]
+    max_files = scoped_policy(db, owner_user_id)["import_files"] if file_count_limit is None else file_count_limit
     if max_files and file_count > max_files:
         raise AdaptiveImportError("FILE_COUNT_LIMIT", f"At most {max_files} files can be analyzed at once.", layer="file")
     record = ImportRecord(
@@ -119,15 +120,21 @@ def begin_session(
     return record
 
 
+def _source_limit_key(record: ImportRecord) -> str:
+    summary = getattr(record, "analysis_summary", None) or {}
+    if (summary.get("append_only") or {}).get("target") and not summary.get("extension_device"):
+        return "append_size_mb"
+    if summary.get("extension_transfer") or summary.get("extension_device"):
+        return "plugin_size_mb"
+    return "import_size_mb"
+
+
 def source_byte_limits(db: Session, record: ImportRecord) -> tuple[int | None, int | None]:
     """Use the original import lane when replacing a source; never buffer an unlimited stream."""
     policy = scoped_policy(db, getattr(record, "owner_user_id", None))
-    summary = getattr(record, "analysis_summary", None) or {}
-    if (summary.get("append_only") or {}).get("target") and not summary.get("extension_device"):
-        return (policy["append_size_mb"] * 1024 * 1024 or None), None
-    if summary.get("extension_transfer") or summary.get("extension_device"):
-        return (policy["plugin_size_mb"] * 1024 * 1024 or None), None
-    return (policy["import_size_mb"] * 1024 * 1024 or None), (policy["import_total_mb"] * 1024 * 1024 or None)
+    key = _source_limit_key(record)
+    total = policy["import_total_mb"] if key == "import_size_mb" else 0
+    return policy[key] * 1024**2 or None, total * 1024**2 or None
 
 
 def add_session_source(db: Session, record: ImportRecord, filename: str, content: bytes) -> None:
@@ -170,7 +177,11 @@ def add_session_source_stream(
     max_file_bytes: int | None,
     fixed_target: bool = False,
 ) -> None:
-    _, total_limit = source_byte_limits(db, record)
+    # The caller supplies the live per-file ceiling. Only ordinary multi-file
+    # imports also need a cumulative ceiling checked against bytes on disk.
+    total_limit = None
+    if _source_limit_key(record) == "import_size_mb":
+        _, total_limit = source_byte_limits(db, record)
     extension = _extension(filename)
     if extension not in {".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"}:
         raise AdaptiveImportError("SOURCE_UNSUPPORTED", f"Unsupported file extension: {extension or '(none)'}", layer="file")
