@@ -109,6 +109,54 @@ def paired(auth_client, monkeypatch, tmp_path):
     return auth_client, {**origin,"Authorization":"Bearer "+auth.json()["access_token"]}, auth.json()
 
 
+@pytest.mark.parametrize("lane", ["imports", "append-imports"])
+def test_device_upload_receipt_does_not_expand_web_review_or_restage_on_replay(paired, lane):
+    from collections import Counter
+    from sqlalchemy import event
+    from app.models.background_job import BackgroundJob
+    from app.models.import_record import ImportRecord
+
+    client, headers, _ = paired
+    headers = {**headers, "Idempotency-Key": str(uuid.uuid4())}
+    payload = package(ROWS)
+    engine = auth_middleware.SessionLocal.kw["bind"]
+    reads = Counter()
+
+    def observe(_connection, _cursor, statement, *_):
+        sql = " ".join(statement.lower().split())
+        if sql.startswith("select"):
+            for name in ("import_structure_families", "import_input_groups", "source_artifacts",
+                         "instance_feature_policies", "user_limit_overrides"):
+                if "from " + name in sql or "join " + name in sql:
+                    reads[name] += 1
+
+    def post(data):
+        reads.clear()
+        return client.post(f"{EXT}/{lane}", headers=headers,
+                           files={"files": ("reader.zip", data, "application/zip")})
+
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        first = post(payload)
+        assert first.status_code == 201
+        receipt = first.json()
+        assert receipt == {"id": str(uuid.UUID(receipt["id"])), "state": "ANALYZING"}
+        assert not reads["import_structure_families"] and not reads["import_input_groups"]
+        assert reads["source_artifacts"] <= 1
+        assert reads["instance_feature_policies"] == 1
+        assert reads["user_limit_overrides"] == 1
+        replay = post(payload)
+        assert replay.status_code == 201 and replay.json() == receipt
+        assert not any(reads[name] for name in ("import_structure_families", "import_input_groups",
+                                                "source_artifacts"))
+        assert post(payload + b"changed").status_code == 409
+        with auth_middleware.SessionLocal() as db:
+            assert db.query(ImportRecord).count() == 1
+            assert db.query(BackgroundJob).filter_by(job_type="adaptive_import_analysis").count() == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+
+
 def test_scope_rotation_and_revocation(paired):
     c,h,grant=paired
     assert c.get(EXT+"/capabilities",headers=h).json()["account_discovery"] is False

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Annotated
 from pydantic import AfterValidator
-from app.services.processing_quotas import quota_length
+from app.services.processing_quotas import processing_values, quota_length
 
 import logging
 import uuid
@@ -313,6 +313,14 @@ def create_adaptive_import_session(
     return stage_import_session(files, repair_profile_id, target_project_id, idempotency_key, db, ownership_scope)
 
 
+def _upload_response(record, device):
+    # Device uploads only acknowledge acceptance. Building a web review here
+    # loads every artifact, family and group, including on a replay.
+    if device is not None:
+        return {"import_id": str(record.id), "state": record.session_state}
+    return session_payload(record)
+
+
 def stage_import_session(files, repair_profile_id, target_project_id, idempotency_key, db, ownership_scope, *, device=None, append_only=None):
     requested_target_project_id = target_project_id
     if not files:
@@ -326,7 +334,9 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
         except AdaptiveImportError as exc:
             db.rollback()
             raise _http_error(exc) from exc
-    if not get_feature_policy(db).allow_user_import:
+    # Keep the permission row alive while scoped_policy resolves this owner.
+    policy = get_feature_policy(db)
+    if not policy.allow_user_import:
         raise HTTPException(status_code=403, detail={"code": "IMPORT_DISABLED", "message": "User import is disabled by the system administrator."})
     if target_project_id is not None:
         target_project = get_owned(db, Project, target_project_id, ownership_scope)
@@ -357,7 +367,7 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
     record: ImportRecord | None = None
     commit_attempted = False
     try:
-        with bounded_upload_staging_sync(files):
+        with (processing_values(limits) if device is not None else nullcontext()), bounded_upload_staging_sync(files):
             previous = find_upload_request(db, ownership_scope, idempotency_key) if idempotency_key is not None else None
             if previous is None and idempotency_key is not None and web_upload.pending(db, ownership_scope, idempotency_key):
                 raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_PENDING"})
@@ -367,13 +377,14 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
                     raise HTTPException(409, "Request belongs to a different import action or client.")
                 verify_repeated_upload(previous, files, repair_profile_id, requested_target_project_id,
                     max_file_bytes=max_bytes, total_limit=total_limit)
-                return session_payload(existing)
+                return _upload_response(existing, device)
             record = begin_session(
                 db,
                 len(files),
                 repair_profile_id=repair_profile_id,
                 target_project_id=target_project_id,
                 owner_user_id=ownership_scope.owner_user_id,
+                file_count_limit=limits["import_files"] if device is not None else None,
             )
             if device:
                 record.analysis_summary = {**(record.analysis_summary or {}), "extension_device": str(device)}
@@ -398,8 +409,11 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             # A refresh/response failure cannot revoke a durable queued job.
             commit_attempted = True
             db.commit()
-            db.refresh(record)
-        return session_payload(record)
+            if device is not None:
+                db.refresh(record, attribute_names=["id", "session_state"])
+            else:
+                db.refresh(record)
+        return _upload_response(record, device)
     except HTTPException:
         db.rollback()
         raise

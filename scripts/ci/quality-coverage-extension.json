@@ -141,9 +141,9 @@
       "source_lf_sha256": "166964b5b2889d6e3ab1f7fa47728ae4a141adcd43598448ed201a3ad9810efa"
     },
     "tests/test_reader_extension.py": {
-      "count": 19,
+      "count": 21,
       "shard": 4,
-      "source_lf_sha256": "f0b4b2a4c40a7537ddc4e6c42167b7f26bc42826c8dc0123d90adf3641c61b15"
+      "source_lf_sha256": "f327e424bc131e48db82e5bb2faa6832593ad3577232235f13d8d60ee7ea34c1"
     },
     "tests/test_reader_find.py": {
       "count": 6,
